@@ -90,7 +90,10 @@ defmodule PotionZeitgeistWeb.Admin.InvoicesLive do
                 class="hover:bg-base-200 cursor-pointer"
                 phx-click={JS.navigate(~p"/admin/invoices/#{invoice}")}
               >
-                <td class="font-medium font-mono">
+                <td class={[
+                  "font-medium font-mono",
+                  invoice.number_released_at && "text-base-content/60"
+                ]}>
                   <.link navigate={~p"/admin/invoices/#{invoice}"} class="hover:underline">
                     {invoice.number || "Draft"}
                   </.link>
@@ -101,7 +104,15 @@ defmodule PotionZeitgeistWeb.Admin.InvoicesLive do
                 <td class="text-right font-mono text-sm whitespace-nowrap">
                   {Format.money(invoice.gross_total)}
                 </td>
-                <td><.invoice_status status={invoice.status} paid_on={invoice.paid_on} /></td>
+                <td>
+                  <.invoice_status status={invoice.status} paid_on={invoice.paid_on} />
+                  <span
+                    :if={invoice.number_released_at}
+                    class="block text-xs text-base-content/60 whitespace-nowrap"
+                  >
+                    number released
+                  </span>
+                </td>
                 <td class="text-sm whitespace-nowrap">{Format.date(invoice.paid_on)}</td>
               </tr>
             </tbody>

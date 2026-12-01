@@ -794,6 +794,182 @@ defmodule PotionZeitgeist.InvoicingTest do
     end
   end
 
+  describe "releasing numbers" do
+    test "gives the number of a cancelled invoice to the corrected one", ctx do
+      [first, second, _] = ctx.entries
+      issued_fixture(ctx.template, [first], "2026-004", "2026-11-02")
+
+      {:ok, cancelled} =
+        ctx.template
+        |> issued_fixture([second], "2026-005", "2026-11-03")
+        |> Invoicing.cancel_invoice()
+
+      # Cancelled, the number stays with the invoice.
+      assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-006"
+      assert Invoicing.number_used_by("2026-005").id == cancelled.id
+
+      assert {:ok, released} = Invoicing.release_number(cancelled)
+      assert released.status == "cancelled"
+      assert released.number == "2026-005"
+      assert Invoice.number_released?(released)
+      assert Invoicing.released_numbers() == ["2026-005"]
+      assert Invoicing.number_used_by("2026-005") == nil
+      assert Invoicing.last_issued().number == "2026-004"
+      assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-005"
+
+      corrected = draft_fixture(ctx.template, [second])
+      params = %{"number" => "2026-005", "invoice_date" => "2026-11-05"}
+      assert Invoicing.validate_issue(corrected, params).valid?
+      assert Invoicing.issue_warnings(corrected, params) == []
+      assert {:ok, reissued} = Invoicing.issue_invoice(corrected, params)
+      assert reissued.number == "2026-005"
+
+      assert Invoicing.number_used_by("2026-005").id == reissued.id
+      assert Invoicing.released_numbers() == []
+      assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-006"
+      assert {:error, :reused} = Invoicing.undo_number_release(released)
+
+      assert Invoicing.list_invoices()
+             |> Enum.filter(&(&1.number == "2026-005"))
+             |> Enum.map(& &1.status)
+             |> Enum.sort() == ["cancelled", "issued"]
+
+      # Only one invoice can carry a number, even past the checks above.
+      assert {:error, changeset} =
+               released |> Invoice.undo_number_release_changeset() |> Repo.update()
+
+      assert %{number: ["is used by another invoice again"]} = errors_on(changeset)
+    end
+
+    test "is only for cancelled invoices that were never paid", ctx do
+      [first, second, third] = ctx.entries
+      draft = draft_fixture(ctx.template, [first])
+      assert {:error, :not_cancelled} = Invoicing.release_number(draft)
+
+      paid =
+        issued_fixture(ctx.template, [second], "2026-001", "2026-11-02", %{
+          "paid_on" => "2026-11-03"
+        })
+
+      assert {:error, :not_cancelled} = Invoicing.release_number(paid)
+      {:ok, paid} = Invoicing.cancel_invoice(paid)
+      assert {:error, :paid} = Invoicing.release_number(paid)
+      refute Invoice.number_released?(Repo.reload(paid))
+
+      {:ok, unpaid} =
+        ctx.template
+        |> issued_fixture([third], "2026-002", "2026-11-02")
+        |> Invoicing.cancel_invoice()
+
+      assert {:ok, released} = Invoicing.release_number(unpaid)
+      assert {:error, :already_released} = Invoicing.release_number(released)
+      assert {:error, :not_found} = Invoicing.release_number(%Invoice{id: -1})
+
+      # The database holds to it too.
+      for invoice <- [Repo.reload(draft), paid] do
+        assert {:error, changeset} =
+                 invoice |> Invoice.release_number_changeset() |> Repo.update()
+
+        assert %{number_released_at: [_]} = errors_on(changeset)
+      end
+    end
+
+    test "can be undone until another invoice carries the number", ctx do
+      [first, second, _] = ctx.entries
+
+      {:ok, cancelled} =
+        ctx.template
+        |> issued_fixture([first], "2026-001", "2026-11-02")
+        |> Invoicing.cancel_invoice()
+
+      assert {:error, :not_released} = Invoicing.undo_number_release(cancelled)
+
+      {:ok, released} = Invoicing.release_number(cancelled)
+      assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-001"
+      assert {:ok, kept} = Invoicing.undo_number_release(released)
+      refute Invoice.number_released?(kept)
+      assert kept.number == "2026-001"
+      assert Invoicing.released_numbers() == []
+      assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-002"
+
+      issued = issued_fixture(ctx.template, [second], "2026-002", "2026-11-03")
+      assert {:error, :not_cancelled} = Invoicing.undo_number_release(issued)
+    end
+
+    test "the number of a cancelled invoice is refused until it is released", ctx do
+      [first, second, third] = ctx.entries
+      issued_fixture(ctx.template, [first], "2026-001", "2026-11-02")
+
+      {:ok, cancelled} =
+        ctx.template
+        |> issued_fixture([second], "2026-002", "2026-11-02")
+        |> Invoicing.cancel_invoice()
+
+      draft = draft_fixture(ctx.template, [third])
+
+      message =
+        "belongs to a cancelled invoice. If the client never received it, " <>
+          "release its number on that invoice's page first"
+
+      params = %{"number" => "2026-002", "invoice_date" => "2026-11-04"}
+      assert %{number: [^message]} = errors_on(Invoicing.validate_issue(draft, params))
+      assert {:error, changeset} = Invoicing.issue_invoice(draft, params)
+      assert %{number: [^message]} = errors_on(changeset)
+
+      taken = %{"number" => "2026-001", "invoice_date" => "2026-11-04"}
+
+      assert %{number: ["is already used by another invoice"]} =
+               errors_on(Invoicing.validate_issue(draft, taken))
+
+      {:ok, _} = Invoicing.release_number(cancelled)
+      assert Invoicing.validate_issue(draft, params).valid?
+      assert {:ok, %{number: "2026-002"}} = Invoicing.issue_invoice(draft, params)
+    end
+
+    test "a released number that is not the last one is offered, not suggested", ctx do
+      [first, second, third] = ctx.entries
+      invoice = issued_fixture(ctx.template, [first], "2026-005", "2026-11-02")
+      issued_fixture(ctx.template, [second], "2026-006", "2026-11-03")
+      {:ok, cancelled} = Invoicing.cancel_invoice(invoice)
+      {:ok, _} = Invoicing.release_number(cancelled)
+
+      assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-007"
+      assert Invoicing.released_numbers() == ["2026-005"]
+
+      draft = draft_fixture(ctx.template, [third])
+
+      assert [] =
+               Invoicing.issue_warnings(draft, %{
+                 "number" => "2026-005",
+                 "invoice_date" => "2026-11-05"
+               })
+
+      assert [skipped] =
+               Invoicing.issue_warnings(draft, %{
+                 "number" => "2026-009",
+                 "invoice_date" => "2026-11-05"
+               })
+
+      assert skipped =~ "after 2026-006 is 2026-007"
+    end
+
+    test "the annual report marks the released number of a cancelled invoice", ctx do
+      [first, second, _] = ctx.entries
+
+      {:ok, cancelled} =
+        ctx.template
+        |> issued_fixture([first], "2026-001", "2026-11-02")
+        |> Invoicing.cancel_invoice()
+
+      {:ok, _} = Invoicing.release_number(cancelled)
+      issued_fixture(ctx.template, [first, second], "2026-001", "2026-11-03")
+
+      report = Invoicing.annual_report(2026, "invoice")
+      assert [%{number: "2026-001", number_released?: false}] = report.invoices
+      assert [%{number: "2026-001", number_released?: true}] = report.cancelled
+    end
+  end
+
   describe "payments" do
     test "are recorded on issued invoices, not in the future", ctx do
       today = ~D[2026-11-04]

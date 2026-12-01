@@ -4,7 +4,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
   import PotionZeitgeistWeb.InvoiceComponents
 
   alias PotionZeitgeist.{Invoicing, LocalTime}
-  alias PotionZeitgeist.Invoicing.Format
+  alias PotionZeitgeist.Invoicing.{Format, Invoice}
 
   on_mount {PotionZeitgeistWeb.UserAuth, :ensure_admin}
 
@@ -17,7 +17,9 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
      |> assign(:issue_form, nil)
      |> assign(:issue_warnings, [])
      |> assign(:last_issued, nil)
-     |> assign(:confirm, nil)}
+     |> assign(:released_numbers, [])
+     |> assign(:confirm, nil)
+     |> assign(:release_error, nil)}
   end
 
   defp assign_invoice(socket, invoice) do
@@ -26,6 +28,18 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
     |> assign(:letter, Invoicing.letter(invoice))
     |> assign(:page_title, title(invoice))
     |> assign(:payment_form, payment_form(invoice, socket.assigns.today))
+    |> assign(:number_now_used_by, number_now_used_by(invoice))
+  end
+
+  # The invoice that carries the released number of this one again.
+  defp number_now_used_by(%{number_released_at: nil}), do: nil
+  defp number_now_used_by(invoice), do: Invoicing.number_used_by(invoice.number)
+
+  # A cancelled invoice can give its number back unless it was paid, which
+  # shows the client received it.
+  defp releasable?(invoice) do
+    invoice.status == "cancelled" and is_nil(invoice.paid_on) and
+      not Invoice.number_released?(invoice)
   end
 
   # Issued invoices without a payment date show the form to record it.
@@ -44,6 +58,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
     {:noreply,
      socket
      |> assign(:last_issued, Invoicing.last_issued())
+     |> assign(:released_numbers, Invoicing.released_numbers())
      |> assign_issue_form(changeset)}
   end
 
@@ -54,10 +69,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
 
   @impl true
   def handle_event("validate_issue", %{"issue" => params}, socket) do
-    changeset =
-      socket.assigns.invoice
-      |> PotionZeitgeist.Invoicing.Invoice.issue_form_changeset(params)
-      |> Map.put(:action, :validate)
+    changeset = Invoicing.validate_issue(socket.assigns.invoice, params)
 
     {:noreply, assign_issue_form(socket, changeset)}
   end
@@ -84,8 +96,9 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
   end
 
   @impl true
-  def handle_event("confirm", %{"action" => action}, socket) when action in ~w(delete cancel) do
-    {:noreply, assign(socket, :confirm, action)}
+  def handle_event("confirm", %{"action" => action}, socket)
+      when action in ~w(delete cancel release) do
+    {:noreply, socket |> assign(:confirm, action) |> assign(:release_error, nil)}
   end
 
   @impl true
@@ -122,6 +135,65 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
 
       {:error, _} ->
         {:noreply, reload(socket, "Only issued invoices can be cancelled.")}
+    end
+  end
+
+  # Only with the box ticked that the client never received the invoice.
+  @impl true
+  def handle_event("release_number", params, socket) do
+    if get_in(params, ["release", "never_sent"]) == "true" do
+      case Invoicing.release_number(socket.assigns.invoice) do
+        {:ok, invoice} ->
+          {:noreply,
+           socket
+           |> assign_invoice(invoice)
+           |> assign(:confirm, nil)
+           |> put_flash(
+             :info,
+             "Number #{invoice.number} released. The corrected invoice can use it again."
+           )}
+
+        {:error, :paid} ->
+          {:noreply,
+           reload(
+             socket,
+             "This invoice was marked as paid, so the client received it and it keeps its number."
+           )}
+
+        {:error, :already_released} ->
+          {:noreply, reload(socket, "The number of this invoice was released already.")}
+
+        {:error, _} ->
+          {:noreply, reload(socket, "Only the number of a cancelled invoice can be released.")}
+      end
+    else
+      {:noreply,
+       assign(
+         socket,
+         :release_error,
+         "Tick the box to confirm that the client never received this invoice."
+       )}
+    end
+  end
+
+  @impl true
+  def handle_event("undo_number_release", _params, socket) do
+    case Invoicing.undo_number_release(socket.assigns.invoice) do
+      {:ok, invoice} ->
+        {:noreply,
+         socket
+         |> assign_invoice(invoice)
+         |> put_flash(:info, "Invoice #{invoice.number} keeps its number again.")}
+
+      {:error, :reused} ->
+        {:noreply,
+         reload(
+           socket,
+           "Another invoice carries number #{socket.assigns.invoice.number} now, so it stays released."
+         )}
+
+      {:error, _} ->
+        {:noreply, reload(socket, "The number of this invoice is not released.")}
     end
   end
 
@@ -195,6 +267,11 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
     end
   end
 
+  defp day(datetime), do: LocalTime.strftime(datetime, "%Y-%m-%d")
+
+  defp status_name(%{status: "cancelled"}), do: "cancelled invoice"
+  defp status_name(_invoice), do: "invoice"
+
   # The invoice was changed in another tab. A deleted draft leaves the page.
   defp reload(socket, message) do
     case Invoicing.get_invoice(socket.assigns.invoice.id) do
@@ -263,6 +340,15 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
               <.icon name="hero-x-circle" class="size-4" /> Cancel invoice
             </button>
           <% end %>
+          <button
+            :if={releasable?(@invoice)}
+            id="release-number"
+            phx-click="confirm"
+            phx-value-action="release"
+            class="btn btn-ghost btn-sm gap-2"
+          >
+            <.icon name="hero-arrow-uturn-left" class="size-4" /> Release number
+          </button>
           <%= if @invoice.status == "cancelled" do %>
             <.link
               id="correct-invoice"
@@ -391,16 +477,59 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
         </div>
       </div>
 
-      <div :if={@invoice.status == "cancelled"} role="alert" class="alert print:hidden">
+      <div
+        :if={@invoice.status == "cancelled"}
+        id="cancelled-note"
+        role="alert"
+        class="alert print:hidden"
+      >
         <.icon name="hero-information-circle" class="size-5" />
-        <span>
-          This invoice was cancelled on {LocalTime.strftime(@invoice.cancelled_at, "%Y-%m-%d")}.
-          It keeps its number. Its time entries can be billed on a new invoice.
-          <%= if @invoice.paid_on do %>
-            It was marked as paid on {Calendar.strftime(@invoice.paid_on, "%Y-%m-%d")}; as a
-            cancelled invoice it no longer counts in the annual report.
+        <div class="flex-1">
+          <p>
+            This invoice was cancelled on {LocalTime.strftime(@invoice.cancelled_at, "%Y-%m-%d")}.
+            <%= if Invoice.number_released?(@invoice) do %>
+              Its time entries can be billed on a new invoice.
+            <% else %>
+              It keeps its number. Its time entries can be billed on a new invoice.
+            <% end %>
+            <%= if @invoice.paid_on do %>
+              It was marked as paid on {Calendar.strftime(@invoice.paid_on, "%Y-%m-%d")}; as a
+              cancelled invoice it no longer counts in the annual report. As the client received
+              it, its number stays with it.
+            <% end %>
+          </p>
+          <p :if={releasable?(@invoice)} class="text-sm mt-1">
+            If the client never received it, for example because you noticed a mistake before
+            sending it, you can release its number for the corrected invoice.
+          </p>
+          <%= if Invoice.number_released?(@invoice) do %>
+            <p id="number-released" class="text-sm mt-1">
+              Its number {@invoice.number} was released on {day(@invoice.number_released_at)},
+              as the client never received it.
+              <%= if @number_now_used_by do %>
+                It is now carried by
+                <.link
+                  id="number-now-used-by"
+                  navigate={~p"/admin/invoices/#{@number_now_used_by}"}
+                  class="font-medium hover:underline"
+                >
+                  {status_name(@number_now_used_by)} {@number_now_used_by.number}
+                </.link>
+                of {Calendar.strftime(@number_now_used_by.invoice_date, "%Y-%m-%d")}.
+              <% else %>
+                The next invoice you issue can use it again.
+              <% end %>
+            </p>
           <% end %>
-        </span>
+        </div>
+        <button
+          :if={Invoice.number_released?(@invoice) && is_nil(@number_now_used_by)}
+          id="undo-number-release"
+          phx-click="undo_number_release"
+          class="btn btn-ghost btn-sm"
+        >
+          Undo release
+        </button>
       </div>
 
       <div class="overflow-x-auto rounded-box bg-base-300 p-4 sm:p-8 print:overflow-visible print:bg-transparent print:p-0">
@@ -422,6 +551,10 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
                 This is the first invoice in the app. Enter the number that follows your
                 last invoice, so your numbering continues without gaps.
               <% end %>
+            </p>
+            <p :if={@released_numbers != []} id="released-numbers" class="text-sm mb-3">
+              Released by a cancelled invoice the client never received:
+              <span class="font-mono">{Enum.join(@released_numbers, ", ")}</span>
             </p>
             <.form
               for={@issue_form}
@@ -463,6 +596,42 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
       <%= if @confirm do %>
         <div class="modal modal-open">
           <div class="modal-box">
+            <%= if @confirm == "release" do %>
+              <h3 class="font-bold text-lg mb-2">Release number {@invoice.number}?</h3>
+              <p class="text-sm text-base-content/70">
+                Only if the client never received this invoice, for example because you noticed
+                a mistake before sending it. A number the client already has must not be given
+                to a second invoice.
+              </p>
+              <p class="text-sm text-base-content/70 mt-2">
+                The cancelled invoice stays in the list with its number, marked as released, and
+                the next invoice you issue can use the number again.
+              </p>
+              <.form
+                for={%{}}
+                as={:release}
+                id="release-form"
+                phx-submit="release_number"
+                class="mt-4"
+              >
+                <.input
+                  type="checkbox"
+                  id="release-never-sent"
+                  name="release[never_sent]"
+                  value={false}
+                  label={"The client never received invoice #{@invoice.number}"}
+                  errors={List.wrap(@release_error)}
+                />
+                <div class="modal-action">
+                  <button type="button" phx-click="dismiss" class="btn btn-ghost">
+                    Keep number
+                  </button>
+                  <button id="confirm-release" type="submit" class="btn btn-primary">
+                    Release number
+                  </button>
+                </div>
+              </.form>
+            <% end %>
             <%= if @confirm == "delete" do %>
               <h3 class="font-bold text-lg mb-2">Delete this draft?</h3>
               <p class="text-sm text-base-content/70">
@@ -474,12 +643,17 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
                   Delete draft
                 </button>
               </div>
-            <% else %>
+            <% end %>
+            <%= if @confirm == "cancel" do %>
               <h3 class="font-bold text-lg mb-2">Cancel invoice {@invoice.number}?</h3>
               <p class="text-sm text-base-content/70">
                 The invoice stays in the list as cancelled and keeps its number, so your
                 numbering has no gaps. Its time entries can then be billed on a new invoice.
                 If the client already received it, tell them in writing that it is cancelled.
+              </p>
+              <p :if={is_nil(@invoice.paid_on)} class="text-sm text-base-content/70 mt-2">
+                If the client never received it, you can release its number afterwards, so the
+                corrected invoice gets the same number.
               </p>
               <p
                 :if={@invoice.paid_on}

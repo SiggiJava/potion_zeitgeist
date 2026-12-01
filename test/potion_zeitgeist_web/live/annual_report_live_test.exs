@@ -164,6 +164,15 @@ defmodule PotionZeitgeistWeb.AnnualReportLiveTest do
     assert render(view) =~ "no longer counts in the annual report"
   end
 
+  test "a cancelled invoice whose number was released is marked", ctx do
+    {:ok, cancelled} = Invoicing.cancel_invoice(ctx.open)
+    {:ok, _} = Invoicing.release_number(cancelled)
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/admin/invoices/annual?#{[year: 2026]}")
+    assert has_element?(view, "#cancelled-invoices-#{ctx.open.id}", "number released")
+    assert has_element?(view, "#report-cancelled", "A released number was given back")
+  end
+
   test "a stale invoice page cannot record a payment once cancelled", ctx do
     {:ok, view, _html} = live(ctx.conn, ~p"/admin/invoices/#{ctx.open}")
     {:ok, _} = Invoicing.cancel_invoice(ctx.open)
