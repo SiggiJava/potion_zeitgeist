@@ -157,7 +157,7 @@ defmodule PotionZeitgeist.Invoicing.Invoice do
   @doc """
   Releases the number of a cancelled invoice the client never received, so
   a new invoice can carry it. The database allows this only for cancelled
-  invoices without a payment.
+  invoices without a payment date.
   """
   def release_number_changeset(invoice) do
     invoice

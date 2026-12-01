@@ -35,8 +35,8 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
   defp number_now_used_by(%{number_released_at: nil}), do: nil
   defp number_now_used_by(invoice), do: Invoicing.number_used_by(invoice.number)
 
-  # A cancelled invoice can give its number back unless it was paid, which
-  # shows the client received it.
+  # A cancelled invoice can give its number back unless it has a payment
+  # date, which shows the client had it.
   defp releasable?(invoice) do
     invoice.status == "cancelled" and is_nil(invoice.paid_on) and
       not Invoice.number_released?(invoice)
@@ -157,7 +157,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
           {:noreply,
            reload(
              socket,
-             "This invoice was marked as paid, so the client received it and it keeps its number."
+             "This invoice was marked as paid, so it keeps its number."
            )}
 
         {:error, :already_released} ->
@@ -494,8 +494,8 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
             <% end %>
             <%= if @invoice.paid_on do %>
               It was marked as paid on {Calendar.strftime(@invoice.paid_on, "%Y-%m-%d")}; as a
-              cancelled invoice it no longer counts in the annual report. As the client received
-              it, its number stays with it.
+              cancelled invoice it no longer counts in the annual report. As it was marked as
+              paid, its number stays with it.
             <% end %>
           </p>
           <p :if={releasable?(@invoice)} class="text-sm mt-1">
@@ -547,6 +547,9 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
               <%= if @last_issued do %>
                 Last invoice: <span class="font-mono">{@last_issued.number}</span>
                 of {Calendar.strftime(@last_issued.invoice_date, "%Y-%m-%d")}
+                <%= if Invoice.number_released?(@last_issued) do %>
+                  (cancelled, number released)
+                <% end %>
               <% else %>
                 This is the first invoice in the app. Enter the number that follows your
                 last invoice, so your numbering continues without gaps.
@@ -662,7 +665,9 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
               >
                 It is marked as paid on {Format.date(@invoice.paid_on)}. Once cancelled it no
                 longer counts in the annual report, so record the payment on the corrected
-                invoice.
+                invoice. A paid invoice keeps its number: if the client never received it,
+                remove the payment date (Not paid) before cancelling, so the number can be
+                released.
               </p>
               <div class="modal-action">
                 <button phx-click="dismiss" class="btn btn-ghost">Keep invoice</button>

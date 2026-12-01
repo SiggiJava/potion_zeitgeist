@@ -4,8 +4,8 @@ defmodule PotionZeitgeist.Repo.Migrations.AddNumberReleasedAtToInvoices do
   # A cancelled invoice the client never received can give its number back
   # (number_released_at), so the corrected invoice can carry it. It keeps the
   # number for the record, so numbers are unique only among the invoices that
-  # did not release theirs. A paid invoice reached the client, so its number
-  # stays with it.
+  # did not release theirs. An invoice with a payment date keeps its number,
+  # as a payment shows the client had it.
   def up do
     alter table(:invoices) do
       add :number_released_at, :utc_datetime

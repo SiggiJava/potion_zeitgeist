@@ -357,14 +357,16 @@ defmodule PotionZeitgeistWeb.InvoicesLiveTest do
 
   test "a cancelled invoice the client never received gives its number to the corrected one",
        ctx do
+    # Suggested numbers follow the current year.
+    number = "#{Invoicing.today().year}-001"
     template = template_fixture()
-    invoice = issued_fixture(template, ctx.entries, "2026-001", "2026-11-02")
+    invoice = issued_fixture(template, ctx.entries, number, "2026-11-02")
     {:ok, _} = Invoicing.cancel_invoice(invoice)
 
     {:ok, show, _html} = live(ctx.conn, ~p"/admin/invoices/#{invoice}")
     assert has_element?(show, "#cancelled-note", "you can release its number")
     show |> element("#release-number") |> render_click()
-    assert has_element?(show, "#release-form", "The client never received invoice 2026-001")
+    assert has_element?(show, "#release-form", "The client never received invoice #{number}")
 
     # Without the box ticked, nothing is released.
     show |> form("#release-form") |> render_submit()
@@ -385,18 +387,19 @@ defmodule PotionZeitgeistWeb.InvoicesLiveTest do
     corrected = draft_fixture(template, ctx.entries)
     {:ok, draft, _html} = live(ctx.conn, ~p"/admin/invoices/#{corrected}")
     draft |> element("#issue-invoice") |> render_click()
-    assert has_element?(draft, "#issue_number[value='2026-001']")
-    assert has_element?(draft, "#released-numbers", "2026-001")
+    assert has_element?(draft, "#issue_number[value='#{number}']")
+    assert has_element?(draft, "#last-issued", "(cancelled, number released)")
+    assert has_element?(draft, "#released-numbers", number)
     refute has_element?(draft, "#issue-warnings")
 
     draft
-    |> form("#issue-form", issue: %{number: "2026-001", invoice_date: "2026-11-04"})
+    |> form("#issue-form", issue: %{number: number, invoice_date: "2026-11-04"})
     |> render_submit()
 
-    assert %{status: "issued", number: "2026-001"} = Invoicing.get_invoice!(corrected.id)
+    assert %{status: "issued", number: ^number} = Invoicing.get_invoice!(corrected.id)
 
     {:ok, show, _html} = live(ctx.conn, ~p"/admin/invoices/#{invoice}")
-    assert has_element?(show, "#number-now-used-by", "invoice 2026-001")
+    assert has_element?(show, "#number-now-used-by", "invoice #{number}")
     refute has_element?(show, "#undo-number-release")
   end
 
@@ -427,27 +430,31 @@ defmodule PotionZeitgeistWeb.InvoicesLiveTest do
   end
 
   test "issuing with the number of a cancelled invoice points to releasing it", ctx do
+    # Suggested numbers follow the current year.
+    year = Invoicing.today().year
     template = template_fixture()
     [first, second] = ctx.entries
 
     {:ok, _} =
-      template |> issued_fixture([first], "2026-001", "2026-11-02") |> Invoicing.cancel_invoice()
+      template
+      |> issued_fixture([first], "#{year}-001", "2026-11-02")
+      |> Invoicing.cancel_invoice()
 
     draft = draft_fixture(template, [second])
 
     {:ok, show, _html} = live(ctx.conn, ~p"/admin/invoices/#{draft}")
     show |> element("#issue-invoice") |> render_click()
-    assert has_element?(show, "#issue_number[value='2026-002']")
+    assert has_element?(show, "#issue_number[value='#{year}-002']")
     refute has_element?(show, "#released-numbers")
 
     show
-    |> form("#issue-form", issue: %{number: "2026-001", invoice_date: "2026-11-04"})
+    |> form("#issue-form", issue: %{number: "#{year}-001", invoice_date: "2026-11-04"})
     |> render_change()
 
     assert has_element?(show, "#issue-form", "belongs to a cancelled invoice")
 
     show
-    |> form("#issue-form", issue: %{number: "2026-001", invoice_date: "2026-11-04"})
+    |> form("#issue-form", issue: %{number: "#{year}-001", invoice_date: "2026-11-04"})
     |> render_submit()
 
     assert Invoicing.get_invoice!(draft.id).status == "draft"

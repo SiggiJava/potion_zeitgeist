@@ -14,8 +14,8 @@ defmodule PotionZeitgeist.Invoicing do
   draft or issued invoice can neither be billed again nor be changed.
 
   A number the client has seen is never given to a second invoice. Only a
-  cancelled invoice the client never received (and so never paid) can
-  release its number, see `release_number/1`; it stays listed with the
+  cancelled invoice the client never received, and without a payment date,
+  can release its number, see `release_number/1`; it stays listed with the
   number, and the next invoice, usually the corrected one, can carry it.
   """
 
@@ -1013,13 +1013,31 @@ defmodule PotionZeitgeist.Invoicing do
       Enum.any?(@sample_markers, &String.contains?(text, &1)) &&
         "The letter template still contains sample data (name, address, IBAN or tax number).",
       due_date_gap(invoice, letter),
-      last && number not in [nil, "", suggested] && number not in released_numbers() &&
-        "The suggested number after #{last.number} is #{suggested}.",
+      sequence_warning(last, number, suggested),
       last && date && Date.compare(date, last.invoice_date) == :lt &&
         "The date is before invoice #{last.number} of #{Calendar.strftime(last.invoice_date, "%Y-%m-%d")}."
     ]
     |> Enum.filter(&is_binary/1)
     |> Enum.concat(layout_warnings(invoice, params))
+  end
+
+  # A number other than the suggested one leaves a gap, unless it is a
+  # released number (the issue dialog lists those).
+  defp sequence_warning(nil, _number, _suggested), do: nil
+
+  defp sequence_warning(last, number, suggested) do
+    released = released_numbers()
+
+    cond do
+      number in [nil, "", suggested] or number in released ->
+        nil
+
+      suggested in released ->
+        "The suggested number is #{suggested}, released by a cancelled invoice."
+
+      true ->
+        "The suggested number after #{last.number} is #{suggested}."
+    end
   end
 
   @doc """
@@ -1107,13 +1125,13 @@ defmodule PotionZeitgeist.Invoicing do
   end
 
   @doc """
-  The most recently issued (or cancelled) invoice that still carries its
-  number, so a released number is suggested again.
+  The most recently issued (or cancelled) invoice, also when it released
+  its number.
   """
   def last_issued do
     Repo.one(
       from i in Invoice,
-        where: not is_nil(i.number) and is_nil(i.number_released_at),
+        where: not is_nil(i.number),
         order_by: [desc: i.issued_at, desc: i.id],
         limit: 1
     )
@@ -1146,8 +1164,9 @@ defmodule PotionZeitgeist.Invoicing do
   listed with its number, marked as released.
 
   Only for cancelled invoices: fails with `:not_cancelled` otherwise, with
-  `:paid` when a payment was recorded (the client had the invoice then),
-  with `:already_released`, and with `:not_found` when it was deleted.
+  `:paid` when a payment date was recorded (a payment shows the client had
+  the invoice), with `:already_released`, and with `:not_found` when it was
+  deleted.
   """
   def release_number(%Invoice{id: id}) do
     Repo.transaction(fn ->
@@ -1328,13 +1347,42 @@ defmodule PotionZeitgeist.Invoicing do
   recently issued one. "2026-007" is followed by "2026-008", and by
   "2027-001" in a new year; a year inside a prefix ("RE-2026-0043") moves on
   the same way. Without any invoice, "<year>-001".
+
+  When the most recently issued invoices were cancelled and released their
+  numbers, the first of those numbers is suggested again, so the corrected
+  invoice continues the numbering. A number released further back is only
+  listed (see `released_numbers/0`).
   """
   def suggest_number(%Date{year: year}) do
-    last = last_issued()
+    case trailing_released_number() do
+      nil ->
+        last = last_issued()
 
-    (last && last.number)
-    |> next_number(year)
-    |> skip_used_numbers()
+        (last && last.number)
+        |> next_number(year)
+        |> skip_used_numbers()
+
+      number ->
+        number
+    end
+  end
+
+  # The most recently issued invoices that released their numbers, up to
+  # the first one that kept its number, and of those the first issued.
+  defp trailing_released_number do
+    Repo.all(
+      from i in Invoice,
+        where: not is_nil(i.number),
+        order_by: [desc: i.issued_at, desc: i.id],
+        limit: 20
+    )
+    |> Enum.take_while(&Invoice.number_released?/1)
+    |> Enum.filter(&is_nil(number_used_by(&1.number)))
+    |> List.last()
+    |> case do
+      nil -> nil
+      invoice -> invoice.number
+    end
   end
 
   @doc false

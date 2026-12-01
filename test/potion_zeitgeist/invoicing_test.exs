@@ -814,7 +814,7 @@ defmodule PotionZeitgeist.InvoicingTest do
       assert Invoice.number_released?(released)
       assert Invoicing.released_numbers() == ["2026-005"]
       assert Invoicing.number_used_by("2026-005") == nil
-      assert Invoicing.last_issued().number == "2026-004"
+      assert Invoicing.last_issued().id == cancelled.id
       assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-005"
 
       corrected = draft_fixture(ctx.template, [second])
@@ -924,6 +924,47 @@ defmodule PotionZeitgeist.InvoicingTest do
       {:ok, _} = Invoicing.release_number(cancelled)
       assert Invoicing.validate_issue(draft, params).valid?
       assert {:ok, %{number: "2026-002"}} = Invoicing.issue_invoice(draft, params)
+    end
+
+    test "the first released number of the last invoices is suggested again", ctx do
+      [first, second, third] = ctx.entries
+
+      # The first invoice in the app continued an earlier numbering.
+      {:ok, one} =
+        ctx.template
+        |> issued_fixture([first], "2026-043", "2026-11-02")
+        |> Invoicing.cancel_invoice()
+
+      {:ok, one} = Invoicing.release_number(one)
+      assert Invoicing.last_issued().id == one.id
+      assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-043"
+      # Also for the corrected invoice of a December invoice in January.
+      assert Invoicing.suggest_number(~D[2027-01-04]) == "2026-043"
+
+      {:ok, two} =
+        ctx.template
+        |> issued_fixture([second], "2026-044", "2026-11-03")
+        |> Invoicing.cancel_invoice()
+
+      {:ok, _} = Invoicing.release_number(two)
+      assert Invoicing.released_numbers() == ["2026-043", "2026-044"]
+      assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-043"
+
+      draft = draft_fixture(ctx.template, [third])
+
+      assert ["The suggested number is 2026-043, released by a cancelled invoice."] =
+               Invoicing.issue_warnings(draft, %{
+                 "number" => "2026-050",
+                 "invoice_date" => "2026-11-05"
+               })
+
+      assert {:ok, _} =
+               Invoicing.issue_invoice(draft, %{
+                 "number" => "2026-043",
+                 "invoice_date" => "2026-11-05"
+               })
+
+      assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-044"
     end
 
     test "a released number that is not the last one is offered, not suggested", ctx do
