@@ -36,6 +36,10 @@ defmodule PotionZeitgeist.Invoicing.Invoice do
     field :cancelled_at, :utc_datetime
     # The day the payment came in, see payment_changeset/3.
     field :paid_on, :date
+    # Set when a cancelled invoice the client never received gave its number
+    # back for a new invoice, see release_number_changeset/1. It keeps the
+    # number for the record.
+    field :number_released_at, :utc_datetime
 
     belongs_to :template, PotionZeitgeist.Invoicing.InvoiceTemplate
     has_many :items, PotionZeitgeist.Invoicing.InvoiceItem, preload_order: [asc: :position]
@@ -149,6 +153,33 @@ defmodule PotionZeitgeist.Invoicing.Invoice do
       cancelled_at: DateTime.utc_now() |> DateTime.truncate(:second)
     )
   end
+
+  @doc """
+  Releases the number of a cancelled invoice the client never received, so
+  a new invoice can carry it. The database allows this only for cancelled
+  invoices without a payment date.
+  """
+  def release_number_changeset(invoice) do
+    invoice
+    |> change(number_released_at: DateTime.utc_now() |> DateTime.truncate(:second))
+    |> check_constraint(:number_released_at,
+      name: :invoices_number_released_only_when_cancelled,
+      message: "can only be released for cancelled invoices without a payment"
+    )
+  end
+
+  @doc """
+  Takes the released number back, which fails once another invoice carries
+  it (see the unique index on the numbers that are not released).
+  """
+  def undo_number_release_changeset(invoice) do
+    invoice
+    |> change(number_released_at: nil)
+    |> unique_constraint(:number, message: "is used by another invoice again")
+  end
+
+  @doc "Whether the invoice gave its number back for a new invoice."
+  def number_released?(%__MODULE__{number_released_at: released_at}), do: not is_nil(released_at)
 
   def draft?(%__MODULE__{status: "draft"}), do: true
   def draft?(_invoice), do: false

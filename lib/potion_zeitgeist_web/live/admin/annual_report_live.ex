@@ -155,6 +155,9 @@ defmodule PotionZeitgeistWeb.Admin.AnnualReportLive do
               <.link navigate={~p"/admin/invoices/#{row.id}"} class="hover:underline">
                 {row.number}
               </.link>
+              <span :if={row.number_released?} class="badge badge-ghost badge-xs ml-1">
+                number released
+              </span>
             </td>
             <td class="text-sm whitespace-nowrap">{Format.date(row.invoice_date)}</td>
             <td :if={@paid?} class="text-sm whitespace-nowrap">{Format.date(row.paid_on)}</td>
@@ -392,6 +395,10 @@ defmodule PotionZeitgeistWeb.Admin.AnnualReportLive do
         <h2 class="text-lg font-semibold">Cancelled invoices of {@year}</h2>
         <p class="text-sm text-base-content/60">
           Invoices of {@year} that were cancelled. They keep their numbers and never count.
+          <%= if Enum.any?(@report.cancelled, & &1.number_released?) do %>
+            A released number was given back for a new invoice, as the client never received
+            the cancelled one.
+          <% end %>
         </p>
         <.invoice_table
           id="cancelled-invoices"

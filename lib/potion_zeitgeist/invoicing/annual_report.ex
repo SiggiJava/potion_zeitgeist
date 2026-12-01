@@ -100,6 +100,9 @@ defmodule PotionZeitgeist.Invoicing.AnnualReport do
     %{
       id: invoice.id,
       number: invoice.number,
+      # A cancelled invoice the client never received may have given its
+      # number to a new invoice, which then lists with the same number.
+      number_released?: not is_nil(invoice.number_released_at),
       invoice_date: invoice.invoice_date,
       paid_on: invoice.paid_on,
       cancelled_on: cancelled_on(invoice),

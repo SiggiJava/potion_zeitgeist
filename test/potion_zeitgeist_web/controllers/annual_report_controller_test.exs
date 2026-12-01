@@ -3,6 +3,8 @@ defmodule PotionZeitgeistWeb.AnnualReportControllerTest do
 
   import PotionZeitgeist.Fixtures
 
+  alias PotionZeitgeist.Invoicing
+
   setup %{conn: conn} do
     admin = admin_fixture()
     project = project_fixture(%{"name" => "Website"})
@@ -97,6 +99,25 @@ defmodule PotionZeitgeistWeb.AnnualReportControllerTest do
     assert html =~ "Diese Übersicht zählt nach Rechnungsdatum."
 
     refute html =~ "Noch nicht bezahlt"
+  end
+
+  test "the print page marks a cancelled invoice whose number was released", %{conn: conn} do
+    {:ok, cancelled} =
+      template_fixture()
+      |> issued_fixture([], "2026-003", "2026-11-04", %{
+        "manual_items" => manual_items([{"Beratung", "1", "", "50"}])
+      })
+      |> Invoicing.cancel_invoice()
+
+    html = conn |> get(~p"/admin/invoices/annual/2026/print") |> html_response(200)
+    assert html =~ "Stornierte Rechnungen 2026"
+    refute html =~ "Nr. freigegeben"
+
+    {:ok, _} = Invoicing.release_number(cancelled)
+
+    html = conn |> get(~p"/admin/invoices/annual/2026/print") |> html_response(200)
+    assert html =~ "2026-003<span> (Nr. freigegeben)</span>"
+    assert html =~ "Der Kunde hat die Rechnung nie erhalten"
   end
 
   test "a year without invoices", %{conn: conn} do

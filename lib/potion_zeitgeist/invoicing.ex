@@ -12,6 +12,11 @@ defmodule PotionZeitgeist.Invoicing do
   can only be cancelled, which keeps it and its number but frees its time
   entries and flat hours for a new invoice. Time entries and flat hours on a
   draft or issued invoice can neither be billed again nor be changed.
+
+  A number the client has seen is never given to a second invoice. Only a
+  cancelled invoice the client never received, and without a payment date,
+  can release its number, see `release_number/1`; it stays listed with the
+  number, and the next invoice, usually the corrected one, can carry it.
   """
 
   import Ecto.Query
@@ -884,9 +889,13 @@ defmodule PotionZeitgeist.Invoicing do
     case Repo.one(from i in Invoice, where: i.id == ^id, lock: "FOR UPDATE") do
       %Invoice{status: ^status} = invoice -> invoice
       nil -> Repo.rollback(:not_found)
-      _ -> Repo.rollback(if status == "draft", do: :not_draft, else: :not_issued)
+      _ -> Repo.rollback(not_status(status))
     end
   end
+
+  defp not_status("draft"), do: :not_draft
+  defp not_status("issued"), do: :not_issued
+  defp not_status("cancelled"), do: :not_cancelled
 
   @doc """
   Deletes a draft, which frees its time entries and flat hours. Fails with
@@ -911,6 +920,40 @@ defmodule PotionZeitgeist.Invoicing do
   end
 
   @doc """
+  The issue form with `params` as typed, with an error when another invoice
+  carries the number. For the number of a cancelled invoice, the error
+  says how to release it.
+  """
+  def validate_issue(%Invoice{} = invoice, params) do
+    invoice
+    |> Invoice.issue_form_changeset(params)
+    |> validate_number_free()
+    |> Map.put(:action, :validate)
+  end
+
+  # The unique index has the last word; this names the invoice that has the
+  # number, so a cancelled one can be pointed to.
+  defp validate_number_free(changeset) do
+    number = Ecto.Changeset.get_change(changeset, :number)
+
+    case number && number_used_by(number) do
+      %Invoice{status: "cancelled"} ->
+        Ecto.Changeset.add_error(
+          changeset,
+          :number,
+          "belongs to a cancelled invoice. If the client never received it, " <>
+            "release its number on that invoice's page first"
+        )
+
+      %Invoice{} ->
+        Ecto.Changeset.add_error(changeset, :number, "is already used by another invoice")
+
+      nil ->
+        changeset
+    end
+  end
+
+  @doc """
   Issues a draft with `params` `"number"` and `"invoice_date"`. The due date
   moves with the invoice date. The invoice keeps the letter texts of its
   template as they are now.
@@ -918,7 +961,11 @@ defmodule PotionZeitgeist.Invoicing do
   def issue_invoice(%Invoice{id: id}, params) do
     Repo.transaction(fn ->
       invoice = id |> lock_invoice!("draft") |> Repo.preload([:template, :items])
-      changeset = Invoice.issue_changeset(invoice, params, Letter.texts(invoice))
+
+      changeset =
+        invoice
+        |> Invoice.issue_changeset(params, Letter.texts(invoice))
+        |> validate_number_free()
 
       cond do
         is_nil(invoice.template) ->
@@ -957,21 +1004,44 @@ defmodule PotionZeitgeist.Invoicing do
     invoice = Repo.preload(invoice, [:template, :items])
     letter = Letter.texts(invoice)
     text = Enum.join([letter.sender, letter.tax_id, letter.body, letter.footer], "\n")
-    last = last_issued()
+    # A cancelled invoice that released its number is left out of the
+    # numbering, and of the dates.
+    kept = last_kept()
     number = params["number"] && String.trim(params["number"])
     date = parse_date(params["invoice_date"])
+    suggested = suggest_number(date || today())
 
     [
       Enum.any?(@sample_markers, &String.contains?(text, &1)) &&
         "The letter template still contains sample data (name, address, IBAN or tax number).",
       due_date_gap(invoice, letter),
-      last && number not in [nil, ""] && number != suggest_number(date || today()) &&
-        "The suggested number after #{last.number} is #{suggest_number(date || today())}.",
-      last && date && Date.compare(date, last.invoice_date) == :lt &&
-        "The date is before invoice #{last.number} of #{Calendar.strftime(last.invoice_date, "%Y-%m-%d")}."
+      sequence_warning(kept, number, suggested),
+      kept && date && Date.compare(date, kept.invoice_date) == :lt &&
+        "The date is before invoice #{kept.number} of #{Calendar.strftime(kept.invoice_date, "%Y-%m-%d")}."
     ]
     |> Enum.filter(&is_binary/1)
     |> Enum.concat(layout_warnings(invoice, params))
+  end
+
+  # A number other than the suggested one leaves a gap, unless it is a
+  # released number (the issue dialog lists those). Without an invoice that
+  # kept its number, the suggestion is a released number, if there is one.
+  defp sequence_warning(kept, number, suggested) do
+    released = released_numbers()
+
+    cond do
+      number in [nil, "", suggested] or number in released ->
+        nil
+
+      kept ->
+        "The suggested number after #{kept.number} is #{suggested}."
+
+      suggested in released ->
+        "The suggested number is #{suggested}, released by a cancelled invoice."
+
+      true ->
+        nil
+    end
   end
 
   @doc """
@@ -1058,7 +1128,10 @@ defmodule PotionZeitgeist.Invoicing do
     end
   end
 
-  @doc "The most recently issued (or cancelled) invoice."
+  @doc """
+  The most recently issued (or cancelled) invoice, also when it released
+  its number.
+  """
   def last_issued do
     Repo.one(
       from i in Invoice,
@@ -1068,9 +1141,22 @@ defmodule PotionZeitgeist.Invoicing do
     )
   end
 
+  # The most recently issued (or cancelled) invoice that kept its number,
+  # which the numbering continues from.
+  defp last_kept do
+    Repo.one(
+      from i in Invoice,
+        where: not is_nil(i.number) and is_nil(i.number_released_at),
+        order_by: [desc: i.issued_at, desc: i.id],
+        limit: 1
+    )
+  end
+
   @doc """
   Cancels an issued invoice. It keeps its number and stays listed as
-  cancelled; its time entries and flat hours can be billed again.
+  cancelled; its time entries and flat hours can be billed again. If the
+  client never received it, its number can be released afterwards, see
+  `release_number/1`.
   """
   def cancel_invoice(%Invoice{id: id}) do
     Repo.transaction(fn ->
@@ -1083,6 +1169,91 @@ defmodule PotionZeitgeist.Invoicing do
       {:ok, invoice} -> {:ok, get_invoice!(invoice.id)}
       {:error, reason} -> {:error, reason}
     end
+  end
+
+  ## Released numbers
+
+  @doc """
+  Releases the number of a cancelled invoice the client never received, so
+  a new invoice (usually the corrected one) can carry it. The invoice stays
+  listed with its number, marked as released.
+
+  Only for cancelled invoices: fails with `:not_cancelled` otherwise, with
+  `:paid` when a payment date was recorded (a payment shows the client had
+  the invoice), with `:already_released`, and with `:not_found` when it was
+  deleted.
+  """
+  def release_number(%Invoice{id: id}) do
+    Repo.transaction(fn ->
+      invoice = lock_invoice!(id, "cancelled")
+
+      cond do
+        invoice.paid_on -> Repo.rollback(:paid)
+        Invoice.number_released?(invoice) -> Repo.rollback(:already_released)
+        true -> invoice |> Invoice.release_number_changeset() |> Repo.update!()
+      end
+    end)
+    |> case do
+      {:ok, invoice} -> {:ok, get_invoice!(invoice.id)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  Takes a released number back to its cancelled invoice. Fails with
+  `:reused` once another invoice carries the number, with `:not_released`
+  when it was not released, and as `release_number/1` otherwise.
+  """
+  def undo_number_release(%Invoice{id: id}) do
+    Repo.transaction(fn ->
+      invoice = lock_invoice!(id, "cancelled")
+
+      if !Invoice.number_released?(invoice), do: Repo.rollback(:not_released)
+      if number_used_by(invoice.number), do: Repo.rollback(:reused)
+
+      case invoice |> Invoice.undo_number_release_changeset() |> Repo.update() do
+        {:ok, invoice} -> invoice
+        {:error, _changeset} -> Repo.rollback(:reused)
+      end
+    end)
+    |> case do
+      {:ok, invoice} -> {:ok, get_invoice!(invoice.id)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  The invoice that carries `number`: an issued or cancelled invoice that did
+  not release it, or `nil`.
+  """
+  def number_used_by(number) when is_binary(number) do
+    Repo.one(
+      from i in Invoice,
+        where: i.number == ^number and is_nil(i.number_released_at),
+        limit: 1
+    )
+  end
+
+  @doc """
+  Released numbers no invoice carries again, in the order they were
+  released.
+  """
+  def released_numbers do
+    Repo.all(
+      from i in Invoice,
+        as: :released,
+        where: not is_nil(i.number_released_at),
+        where:
+          not exists(
+            from other in Invoice,
+              where: other.number == parent_as(:released).number,
+              where: is_nil(other.number_released_at),
+              select: 1
+          ),
+        order_by: [asc: i.number_released_at, asc: i.id],
+        select: i.number
+    )
+    |> Enum.uniq()
   end
 
   ## Payments and the annual report
@@ -1191,13 +1362,19 @@ defmodule PotionZeitgeist.Invoicing do
   recently issued one. "2026-007" is followed by "2026-008", and by
   "2027-001" in a new year; a year inside a prefix ("RE-2026-0043") moves on
   the same way. Without any invoice, "<year>-001".
+
+  Cancelled invoices that released their numbers are left out: the number
+  after the last one that kept its number is suggested, which is the
+  released number when that one follows it. When no invoice kept its
+  number, the first released number is suggested, so a released first
+  invoice "2026-043" is followed by "2026-043" again, not "2026-001".
+  Other released numbers are only listed (see `released_numbers/0`).
   """
   def suggest_number(%Date{year: year}) do
-    last = last_issued()
-
-    (last && last.number)
-    |> next_number(year)
-    |> skip_used_numbers()
+    case last_kept() do
+      nil -> List.first(released_numbers()) || next_number(nil, year)
+      last -> last.number |> next_number(year) |> skip_used_numbers()
+    end
   end
 
   @doc false
@@ -1239,7 +1416,7 @@ defmodule PotionZeitgeist.Invoicing do
   end
 
   defp skip_used_numbers(number) do
-    if Repo.exists?(from i in Invoice, where: i.number == ^number) do
+    if number_used_by(number) do
       case Regex.run(~r/^(.*?)(\d+)$/, number) do
         [_, prefix, counter] -> skip_used_numbers(prefix <> increment(counter))
         nil -> number

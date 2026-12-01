@@ -177,6 +177,10 @@ defmodule PotionZeitgeistWeb.AnnualReportHTML do
           <h2>Stornierte Rechnungen {@report.year}</h2>
           <p class="rpt-intro">
             Sie behalten ihre Nummer, zählen aber nicht und sind oben nicht enthalten.
+            <%= if Enum.any?(@report.cancelled, & &1.number_released?) do %>
+              „Nr. freigegeben“: Der Kunde hat die Rechnung nie erhalten, ihre Nummer wurde für
+              eine neue Rechnung freigegeben.
+            <% end %>
           </p>
           <.other_invoices
             id="report-cancelled"
@@ -224,7 +228,9 @@ defmodule PotionZeitgeistWeb.AnnualReportHTML do
       </thead>
       <tbody>
         <tr :for={row <- @rows}>
-          <td class="rpt-nowrap">{row.number}</td>
+          <td class="rpt-nowrap">
+            {row.number}<span :if={row.number_released?}> (Nr. freigegeben)</span>
+          </td>
           <td class="rpt-nowrap">{Format.date(row.invoice_date)}</td>
           <td :if={@paid?} class="rpt-nowrap">{Format.date(row.paid_on)}</td>
           <td :if={@cancelled?} class="rpt-nowrap">
