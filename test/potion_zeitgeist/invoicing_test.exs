@@ -926,7 +926,7 @@ defmodule PotionZeitgeist.InvoicingTest do
       assert {:ok, %{number: "2026-002"}} = Invoicing.issue_invoice(draft, params)
     end
 
-    test "the first released number of the last invoices is suggested again", ctx do
+    test "without an invoice that kept its number, the first released one is suggested", ctx do
       [first, second, third] = ctx.entries
 
       # The first invoice in the app continued an earlier numbering.
@@ -965,6 +965,33 @@ defmodule PotionZeitgeist.InvoicingTest do
                })
 
       assert Invoicing.suggest_number(~D[2026-11-05]) == "2026-044"
+    end
+
+    test "a released number that does not follow the numbering is not suggested", ctx do
+      [first, second, third] = ctx.entries
+      issued_fixture(ctx.template, [first], "2026-042", "2026-11-10")
+
+      # 2026-044 was a typo for 2026-043, and the date a mistake too.
+      {:ok, typo} =
+        ctx.template
+        |> issued_fixture([second], "2026-044", "2026-11-28")
+        |> Invoicing.cancel_invoice()
+
+      {:ok, _} = Invoicing.release_number(typo)
+      assert Invoicing.last_issued().id == typo.id
+      assert Invoicing.suggest_number(~D[2026-11-30]) == "2026-043"
+
+      draft = draft_fixture(ctx.template, [third])
+      warnings = &Invoicing.issue_warnings(draft, %{"number" => &1, "invoice_date" => &2})
+
+      # Neither the released number nor its date count for the numbering.
+      assert warnings.("2026-043", "2026-11-18") == []
+      assert warnings.("2026-044", "2026-11-18") == []
+
+      assert warnings.("2026-047", "2026-11-05") == [
+               "The suggested number after 2026-042 is 2026-043.",
+               "The date is before invoice 2026-042 of 2026-11-10."
+             ]
     end
 
     test "a released number that is not the last one is offered, not suggested", ctx do
