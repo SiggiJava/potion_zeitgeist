@@ -6,11 +6,11 @@
 # runtime inside the release finds exactly the system libraries it was built
 # against. Elixir and Erlang/OTP match the versions CI tests with
 # (.github/workflows/ci.yml). Find newer tags on
-# https://hub.docker.com/r/hexpm/elixir/tags?name=1.18.4-erlang-27.3.4
+# https://hub.docker.com/r/hexpm/elixir/tags?name=1.18.6-erlang-27.3.4
 # and keep DEBIAN_VERSION identical to the suffix of the builder tag.
-ARG ELIXIR_VERSION=1.18.4
-ARG OTP_VERSION=27.3.4.16
-ARG DEBIAN_VERSION=bookworm-20260824-slim
+ARG ELIXIR_VERSION=1.18.6
+ARG OTP_VERSION=27.3.4.21
+ARG DEBIAN_VERSION=trixie-20261123-slim
 
 ARG BUILDER_IMAGE="docker.io/hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}"
 ARG RUNNER_IMAGE="docker.io/library/debian:${DEBIAN_VERSION}"
