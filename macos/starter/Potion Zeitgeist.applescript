@@ -47,25 +47,25 @@ end main
 -- True when Docker answers; starts Docker Desktop when needed. Offers the
 -- download and returns false when Docker is not installed.
 on dockerReady()
-	set code to 0
+	set checkCode to 0
 	set checkMessage to ""
 	try
 		sh("check")
 	on error errMsg number errNum
 		if errNum is -128 then error number -128
-		set code to errNum
+		set checkCode to errNum
 		set checkMessage to errMsg
 	end try
-	if code is 0 then return true
-	if code is 11 then
+	if checkCode is 0 then return true
+	if checkCode is 11 then
 		try
 			runJob("start-engine", "starting_docker")
 			return true
 		on error errMsg number errNum
 			if errNum is not 10 then error errMsg number errNum
 		end try
-	else if code is not 10 then
-		error checkMessage number code
+	else if checkCode is not 10 then
+		error checkMessage number checkCode
 	end if
 	-- Docker is not installed.
 	hideProgress()
@@ -80,21 +80,21 @@ on showMenu()
 	set updateItem to msg("menu_update")
 	set stopItem to msg("menu_stop")
 	hideProgress()
-	tell me to set choice to choose from list {openItem, backupItem, updateItem, stopItem} with title appTitle with prompt msg("menu_prompt") default items {openItem} OK button name msg("run") cancel button name msg("close")
-	if choice is false then return
-	set choice to item 1 of choice
-	if choice is openItem then
+	tell me to set menuChoice to choose from list {openItem, backupItem, updateItem, stopItem} with title appTitle with prompt msg("menu_prompt") default items {openItem} OK button name msg("run") cancel button name msg("close")
+	if menuChoice is false then return
+	set menuChoice to item 1 of menuChoice
+	if menuChoice is openItem then
 		openApp()
-	else if choice is backupItem then
+	else if menuChoice is backupItem then
 		set backupFolder to runJob("backup", "backing_up")
 		do shell script "open " & quoted form of backupFolder
 		hideProgress()
 		tell me to display dialog msg("backup_done") buttons {msg("ok")} default button 1 with title appTitle with icon note
-	else if choice is updateItem then
+	else if menuChoice is updateItem then
 		runJob("update", "updating")
 		openApp()
 		tell me to display dialog msg("update_done") buttons {msg("ok")} default button 1 with title appTitle with icon note
-	else if choice is stopItem then
+	else if menuChoice is stopItem then
 		runJob("stop", "stopping")
 		hideProgress()
 		tell me to display dialog msg("stop_done") buttons {msg("ok")} default button 1 with title appTitle with icon note
@@ -104,17 +104,17 @@ end showMenu
 -- Opens the app in the default browser. Makes the weekly backup first; when
 -- that fails the app still opens, with a warning.
 on openApp()
-	set warning to ""
+	set backupProblem to ""
 	try
 		runJob("backup-if-due", "backing_up")
 	on error errMsg number errNum
 		if errNum is -128 then error number -128
-		set warning to errMsg
+		set backupProblem to errMsg
 	end try
 	open location (sh("url"))
 	hideProgress()
-	if warning is not "" then
-		tell me to display dialog msg("backup_warning") & return & return & warning buttons {msg("ok")} default button 1 with title appTitle with icon caution
+	if backupProblem is not "" then
+		tell me to display dialog msg("backup_warning") & return & return & backupProblem buttons {msg("ok")} default button 1 with title appTitle with icon caution
 	end if
 end openApp
 
@@ -123,8 +123,8 @@ on showError(errText)
 		hideProgress()
 		if errText is "" or errText starts with "The command exited" then set errText to msg("err_unknown")
 		set logItem to msg("show_log")
-		tell me to set answer to button returned of (display dialog errText buttons {logItem, msg("ok")} default button 2 with title msg("error_title") with icon stop)
-		if answer is logItem then do shell script "open -a Console " & quoted form of (sh("log-path"))
+		tell me to set pressedButton to button returned of (display dialog errText buttons {logItem, msg("ok")} default button 2 with title msg("error_title") with icon stop)
+		if pressedButton is logItem then do shell script "open -a Console " & quoted form of (sh("log-path"))
 	end try
 end showError
 
@@ -132,14 +132,14 @@ end showError
 -- progress window stays responsive (and its Stop button works). Returns the
 -- action's output; raises an error with the action's message and exit status
 -- when it fails.
-on runJob(action, textKey)
+on runJob(jobAction, textKey)
 	set progress total steps to -1
 	set progress description to appTitle
 	set progress additional description to msg(textKey)
-	set job to sh("job-start " & action)
+	set jobFolder to sh("job-start " & jobAction)
 	repeat
 		delay 0.5
-		set jobOutput to sh("job-check " & quoted form of job)
+		set jobOutput to sh("job-check " & quoted form of jobFolder)
 		if jobOutput is not "@running" then exit repeat
 	end repeat
 	return jobOutput
