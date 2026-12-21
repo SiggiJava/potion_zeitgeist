@@ -6,7 +6,7 @@ Die Starter-App startet Potion Zeitgeist mit einem Doppelklick und öffnet es im
 
 ### Voraussetzungen
 
-- Ein Mac mit Apple-Chip oder Intel und einem aktuellen macOS (Docker Desktop unterstützt die aktuelle und die zwei vorherigen macOS-Versionen), mindestens 4 GB Arbeitsspeicher.
+- Ein Mac mit Apple-Chip oder Intel und macOS 15 (Sequoia) oder neuer, mindestens 4 GB Arbeitsspeicher. Docker Desktop unterstützt jeweils die aktuelle und die zwei vorherigen macOS-Versionen.
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/). Kostenlos für Privatleute und für Firmen mit weniger als 250 Mitarbeitenden und weniger als 10 Mio. $ Jahresumsatz, sonst ist ein Docker-Abo nötig ([Lizenz](https://docs.docker.com/subscription/desktop-license/)).
 - Beim ersten Start eine Internetverbindung (etwa 200 MB werden geladen).
 
@@ -32,7 +32,7 @@ Die Starter-App startet Potion Zeitgeist mit einem Doppelklick und öffnet es im
 
 The starter app starts Potion Zeitgeist with a double click and opens it in the browser. Potion Zeitgeist runs in Docker Desktop, with its own database; the data survives updates.
 
-**Needs:** a Mac with Apple silicon or Intel on a current macOS (Docker Desktop supports the current and the two previous versions), at least 4 GB of memory, and [Docker Desktop](https://www.docker.com/products/docker-desktop/) (free for personal use and for companies with fewer than 250 employees and less than $10 million annual revenue, otherwise a paid subscription, see its [license](https://docs.docker.com/subscription/desktop-license/)). The first start downloads about 200 MB.
+**Needs:** a Mac with Apple silicon or Intel on macOS 15 (Sequoia) or newer (Docker Desktop supports the current and the two previous versions), at least 4 GB of memory, and [Docker Desktop](https://www.docker.com/products/docker-desktop/) (free for personal use and for companies with fewer than 250 employees and less than $10 million annual revenue, otherwise a paid subscription, see its [license](https://docs.docker.com/subscription/desktop-license/)). The first start downloads about 200 MB.
 
 **Set up:** install Docker Desktop, open it once and accept its terms (tip: turn on "Start Docker Desktop when you sign in to your computer"). Download **Potion-Zeitgeist-Mac.zip** above and drag **Potion Zeitgeist** into **Applications**. Open it. The first time, macOS says it cannot check the app because it is not notarized by Apple: click **Done**, open **System Settings › Privacy & Security**, click **Open Anyway** next to "Potion Zeitgeist" and confirm. This is needed once. On the first visit in the browser you create the administrator account.
 

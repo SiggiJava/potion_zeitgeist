@@ -303,7 +303,7 @@ GitHub creates the package as private on the first publish. Make it public once 
 
 ## Mac starter app
 
-For people who don't want to use a terminal: **Potion Zeitgeist.app** starts the Docker package above with a double click and opens it in the browser. It needs [Docker Desktop](https://www.docker.com/products/docker-desktop/) and nothing else. Download: [Potion-Zeitgeist-Mac.zip](https://github.com/SiggiJava/potion_zeitgeist/releases/download/mac-starter/Potion-Zeitgeist-Mac.zip); step-by-step instructions in German and English are on the [release page](https://github.com/SiggiJava/potion_zeitgeist/releases/tag/mac-starter).
+For people who don't want to use a terminal: **Potion Zeitgeist.app** starts the Docker package above with a double click and opens it in the browser. It needs macOS 15 or newer and [Docker Desktop](https://www.docker.com/products/docker-desktop/), nothing else. Download: [Potion-Zeitgeist-Mac.zip](https://github.com/SiggiJava/potion_zeitgeist/releases/download/mac-starter/Potion-Zeitgeist-Mac.zip); step-by-step instructions in German and English are on the [release page](https://github.com/SiggiJava/potion_zeitgeist/releases/tag/mac-starter).
 
 What it does:
 
@@ -318,7 +318,7 @@ It is an ordinary Docker installation: the compose project is `potion_zeitgeist`
 
 ### Building the starter app (maintainers)
 
-The sources are in `macos/`: `starter/Potion Zeitgeist.applescript` (dialogs and progress), `starter/potion-zeitgeist.sh` (the work, called by the AppleScript; written for the bash 3.2 of macOS) and `starter/AppIcon.png`. `macos/build-starter.sh` compiles them on a Mac into `dist/Potion Zeitgeist.app` and `dist/Potion-Zeitgeist-Mac.zip`; it copies the repository's `docker-compose.yml` into the app.
+The sources are in `macos/`: `starter/Potion Zeitgeist.applescript` (dialogs and progress), `starter/potion-zeitgeist.sh` (the work, called by the AppleScript; written for the bash 3.2 of macOS) and `starter/AppIcon.png`. `macos/build-starter.sh` compiles them on a Mac into `dist/Potion Zeitgeist.app` and `dist/Potion-Zeitgeist-Mac.zip`; it copies the repository's `docker-compose.yml` into the app. The applet program that `osacompile` copies from the build Mac would ask for that Mac's exact macOS version on Apple silicon; the script lowers it to macOS 15.0. With `PZ_SELFTEST=<file>` the app's program only runs its helper once, writes the result into that file and quits (used by CI).
 
 CI (`.github/workflows/ci.yml`) tests the helper script with the built image on Linux (macOS runners cannot run Docker, see `.github/scripts/mac-starter-test.sh`), builds and checks the app on a macOS runner (the zip is attached to every run as an artifact), and after a push to `main` replaces the download in the release `mac-starter`.
 

@@ -258,7 +258,9 @@ jobs:
           app="dist/Potion Zeitgeist.app"
           plutil -p "$app/Contents/Info.plist"
           lipo -archs "$app/Contents/MacOS/applet"
-          vtool -show-build "$app/Contents/MacOS/applet" || true
+          vtool -show-build "$app/Contents/MacOS/applet"
+          # Opens on every macOS 15 update, on Apple silicon too.
+          vtool -arch arm64 -show-build "$app/Contents/MacOS/applet" | grep -Eq '^ *minos 15\.0$'
           codesign --verify --deep --strict --verbose=2 "$app"
           test -x "$app/Contents/Resources/potion-zeitgeist.sh"
           test -f "$app/Contents/Resources/Scripts/main.scpt"
@@ -269,6 +271,15 @@ jobs:
           ditto -x -k dist/Potion-Zeitgeist-Mac.zip /tmp/unzipped
           test -x "/tmp/unzipped/Potion Zeitgeist.app/Contents/MacOS/applet"
           codesign --verify --deep --strict "/tmp/unzipped/Potion Zeitgeist.app"
+
+      # Starts the unzipped app's program in its self-test mode: the compiled
+      # script runs, finds its helper and the helper answers.
+      - name: Run the built app (self-test)
+        timeout-minutes: 3
+        run: |
+          PZ_SELFTEST=/tmp/selftest.txt "/tmp/unzipped/Potion Zeitgeist.app/Contents/MacOS/applet"
+          cat /tmp/selftest.txt; echo
+          grep -Eq '^Potion Zeitgeist (en|de)$' /tmp/selftest.txt
 
       - uses: actions/upload-artifact@v4
         with:

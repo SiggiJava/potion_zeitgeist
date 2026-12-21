@@ -17,6 +17,13 @@ on run
 		set langCode to "en"
 	end if
 	set helper to "PZ_LANG=" & langCode & " /bin/bash " & quoted form of (POSIX path of (path to resource "potion-zeitgeist.sh"))
+	-- Check of the built app in CI: runs the helper, writes the result into
+	-- the file named by PZ_SELFTEST and quits, without any dialog.
+	set selfTestFile to system attribute "PZ_SELFTEST"
+	if selfTestFile is not "" then
+		do shell script "printf '%s' " & quoted form of (msg("title") & " " & langCode) & " > " & quoted form of selfTestFile
+		return
+	end if
 	try
 		set appTitle to msg("title")
 		main()

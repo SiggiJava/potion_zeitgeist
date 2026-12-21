@@ -26,6 +26,17 @@ mkdir -p "$DIST"
 # with Apple Silicon ask to install Rosetta.)
 osacompile -o "$APP" "$ROOT/macos/starter/Potion Zeitgeist.applescript"
 
+# osacompile copies the applet program of this Mac's system. Its Apple
+# silicon part then asks for exactly this Mac's macOS version (e.g. 15.8).
+# Lower that to MIN_MACOS, the oldest macOS Docker Desktop still supports, so
+# Macs that are not on the newest 15.x update can open the app too.
+MIN_MACOS=15.0
+APPLET="$APP/Contents/MacOS/applet"
+sdk="$(vtool -arch arm64 -show-build "$APPLET" | awk '$1 == "sdk" { print $2; exit }')"
+vtool -arch arm64 -set-build-version macos "$MIN_MACOS" "${sdk:-$MIN_MACOS}" -replace -output "$DIST/applet.tmp" "$APPLET"
+mv "$DIST/applet.tmp" "$APPLET"
+chmod 755 "$APPLET"
+
 install -m 755 "$ROOT/macos/starter/potion-zeitgeist.sh" "$RES/potion-zeitgeist.sh"
 # The same docker-compose.yml as every other Docker installation.
 install -m 644 "$ROOT/docker-compose.yml" "$RES/docker-compose.yml"
@@ -52,6 +63,7 @@ plutil -replace CFBundleName -string "Potion Zeitgeist" "$PLIST"
 plutil -replace CFBundleDisplayName -string "Potion Zeitgeist" "$PLIST"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"
 plutil -replace CFBundleVersion -string "$VERSION" "$PLIST"
+plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$PLIST"
 plutil -lint "$PLIST"
 
 # Changing the bundle broke the applet's signature: sign it again, ad hoc.
