@@ -1,8 +1,8 @@
 defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
   @moduledoc """
-  Creates and edits invoice drafts: pick a month, select its unbilled time
-  entries and flat hours, enter one hourly rate or one per project, add
-  other items such as material, and see the amount.
+  Creates and edits invoice drafts: pick a month or another service period,
+  select its unbilled time entries and flat hours, enter one hourly rate or
+  one per project, add other items such as material, and see the amount.
 
   The form works on plain params (not a changeset) because the selection,
   rates, descriptions and other items are not fields of the invoice. Errors
@@ -57,19 +57,36 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
         nil ->
           {params, {[], []}}
 
-        # A corrected invoice bills the same month, entries, flat hours and
-        # other items again.
+        # A corrected invoice bills the same service period, entries, flat
+        # hours and other items again.
         %Invoice{status: "cancelled"} ->
           {params
-           |> Map.put("month", Invoicing.month_param(base.period_start))
+           |> Map.merge(Invoicing.period_params({base.period_start, base.period_end}))
            |> Map.put("manual_items", Invoicing.manual_item_rows(base)),
            {Invoicing.entry_ids(base), Invoicing.booking_ids(base)}}
 
+        # The next invoice bills the time after the period of `base`, up
+        # to the end of that month, but not beyond the current month.
         _ ->
-          next_month = base.period_end |> Date.add(1) |> Date.beginning_of_month()
-          month = Enum.min([next_month, Date.beginning_of_month(today)], Date)
-          {Map.put(params, "month", Invoicing.month_param(month)), :projects}
+          next_day = Date.add(base.period_end, 1)
+
+          period =
+            if Date.compare(next_day, Date.end_of_month(today)) == :gt,
+              do: Invoicing.month_range(today),
+              else: {next_day, Date.end_of_month(next_day)}
+
+          {Map.merge(params, Invoicing.period_params(period)), :projects}
       end
+
+    # Periods of saved invoices are valid; the previous month is the
+    # fallback all the same.
+    period =
+      case Invoicing.parse_period(params) do
+        {:ok, period} -> period
+        :error -> today |> Date.beginning_of_month() |> Date.add(-1) |> Invoicing.month_range()
+      end
+
+    params = Map.merge(params, Invoicing.period_params(period))
 
     socket =
       socket
@@ -77,7 +94,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
       |> assign(:invoice, %Invoice{})
       |> assign(:base_invoices, base_invoices)
       |> assign(:params, params)
-      |> load_month(Invoicing.parse_month(params["month"]))
+      |> load_period(period)
 
     socket =
       case selected_ids do
@@ -99,7 +116,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
      |> assign(:invoice, invoice)
      |> assign(:base_invoices, [])
      |> assign(:params, params)
-     |> load_month(invoice.period_start)
+     |> load_period({invoice.period_start, invoice.period_end})
      |> select(params["entry_ids"], params["booking_ids"])
      |> refresh()}
   end
@@ -254,9 +271,9 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
   end
 
   # Takes over the submitted form values. Rate and description fields only
-  # exist for the projects of the shown month, so values typed for other
-  # months are kept. A new month reloads its entries; picking a base invoice
-  # copies its recipient, rates and so on.
+  # exist for the projects of the shown period, so values typed for other
+  # periods are kept. A new month or service period reloads its entries;
+  # picking a base invoice copies its recipient, rates and so on.
   #
   # `target` is the field that changed. After a reconnect LiveView resends the
   # whole form with the first field as target, so the base invoice is only
@@ -277,17 +294,31 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
       )
       |> Map.put("manual_items", merge_manual_items(old["manual_items"] || [], incoming))
 
-    month = Invoicing.parse_month(params["month"]) || socket.assigns.month
+    month = Invoicing.parse_month(params["month"])
     base_id = params["base_id"]
     selected = incoming |> Map.get("entry_ids", []) |> List.wrap()
     selected_bookings = incoming |> Map.get("booking_ids", []) |> List.wrap()
 
+    period_changed? =
+      params["period_start"] != old["period_start"] or params["period_end"] != old["period_end"]
+
     cond do
-      month != socket.assigns.month ->
+      # Picking a month bills the whole month.
+      month && params["month"] != old["month"] ->
         socket
-        |> assign(:params, Map.put(params, "month", Invoicing.month_param(month)))
-        |> load_month(month)
+        |> put_period(params, Invoicing.month_range(month))
         |> select(selected, selected_bookings)
+
+      # While a day is typed, cleared or before the start, the entries of the
+      # last valid period stay; saving shows what is wrong.
+      period_changed? ->
+        socket =
+          case Invoicing.parse_period(params) do
+            {:ok, period} -> put_period(socket, params, period)
+            :error -> assign(socket, :params, params)
+          end
+
+        select(socket, selected, selected_bookings)
 
       target == ["invoice", "base_id"] and base_id not in [nil, ""] and
           base_id != old["base_id"] ->
@@ -350,22 +381,30 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
   defp put_manual_rows(socket, rows),
     do: assign(socket, :params, Map.put(socket.assigns.params, "manual_items", rows))
 
-  defp load_month(socket, month) do
-    entries = Invoicing.billable_entries(month, socket.assigns.invoice)
-    bookings = Invoicing.billable_bookings(month, socket.assigns.invoice)
+  # The days of `period` and the month select (empty for a period that is
+  # not a whole month) go into the params, and its entries are loaded.
+  defp put_period(socket, params, period) do
+    socket
+    |> assign(:params, Map.merge(params, Invoicing.period_params(period)))
+    |> load_period(period)
+  end
+
+  defp load_period(socket, period) do
+    entries = Invoicing.billable_entries(period, socket.assigns.invoice)
+    bookings = Invoicing.billable_bookings(period, socket.assigns.invoice)
     user_ids = Enum.map(entries, & &1.user_id) ++ Enum.map(bookings, & &1.user_id)
 
     socket
-    |> assign(:month, month)
+    |> assign(:period, period)
     |> assign(:entries, entries)
     |> assign(:bookings, bookings)
     |> assign(:groups, Calculation.group_entries(entries, bookings))
     |> assign(:show_users, user_ids |> Enum.uniq() |> length() > 1)
-    |> assign(:running_count, Invoicing.running_entry_count(month))
-    |> assign(:month_options, month_options(socket.assigns.today, socket.assigns.invoice, month))
+    |> assign(:running_count, Invoicing.running_entry_count(period))
+    |> assign(:month_options, month_options(socket.assigns.today, socket.assigns.invoice, period))
   end
 
-  # Only ids of entries and flat hours shown for the month count.
+  # Only ids of entries and flat hours shown for the period count.
   defp select(socket, entry_ids, booking_ids) do
     socket
     |> assign(:selected, shown_ids(entry_ids, socket.assigns.entries))
@@ -450,17 +489,32 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
     end
   end
 
-  defp month_options(today, invoice, month) do
-    today
-    |> Invoicing.month_choices(invoice, month)
-    |> Enum.map(fn {month, minutes} ->
-      label = Calendar.strftime(month, "%B %Y")
+  # The months to pick; a service period that is not one whole month shows
+  # as "Custom period" on top.
+  defp month_options(today, invoice, {first, last}) do
+    whole_month? = Invoicing.whole_month?(first, last)
 
-      label =
-        if minutes > 0, do: "#{label} · #{Format.duration(minutes)} h unbilled", else: label
+    months =
+      today
+      |> Invoicing.month_choices(invoice, if(whole_month?, do: first))
+      |> Enum.map(fn {month, minutes} ->
+        label = Calendar.strftime(month, "%B %Y")
 
-      {label, Invoicing.month_param(month)}
-    end)
+        label =
+          if minutes > 0, do: "#{label} · #{Format.duration(minutes)} h unbilled", else: label
+
+        {label, Invoicing.month_param(month)}
+      end)
+
+    if whole_month?, do: months, else: [{"Custom period", ""} | months]
+  end
+
+  # "December 2026", or "01.12.2026 – 19.12.2026" for a period that is not
+  # one whole month.
+  defp period_text({first, last}) do
+    if Invoicing.whole_month?(first, last),
+      do: Calendar.strftime(first, "%B %Y"),
+      else: Format.period(first, last)
   end
 
   defp base_options(invoices) do
@@ -470,7 +524,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
           recipient =
             invoice.recipient |> String.split(["\r\n", "\n"]) |> List.first("") |> String.trim()
 
-          {"#{recipient} · #{invoice.number || "draft"} · #{Calendar.strftime(invoice.period_start, "%B %Y")}",
+          {"#{recipient} · #{invoice.number || "draft"} · #{period_text({invoice.period_start, invoice.period_end})}",
            to_string(invoice.id)}
         end)
     ]
@@ -577,9 +631,25 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
                     options={base_options(@base_invoices)}
                   />
                 </div>
-                <p class="text-xs text-base-content/50 -mt-2">
-                  Entries count for the month of their clock-in date (UTC), as in the export.
-                  Flat hours count for the month they are booked for (under My Entries).
+                <div class="grid gap-x-4 sm:grid-cols-2">
+                  <.input
+                    field={@form[:period_start]}
+                    id="invoice-period-start"
+                    type="date"
+                    label="Service period from"
+                  />
+                  <.input
+                    field={@form[:period_end]}
+                    id="invoice-period-end"
+                    type="date"
+                    label="Service period to"
+                  />
+                </div>
+                <p id="period-hint" class="text-xs text-base-content/50 -mt-2">
+                  Picking a month bills the whole month. Change the days to bill part of a month
+                  or several months; the invoice prints them as Leistungszeitraum. Entries count
+                  for the day they were clocked in, as in the export. Flat hours show when the
+                  period has days in the month they are booked for.
                 </p>
 
                 <div
@@ -592,7 +662,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
                   <span class="text-sm">
                     {@running_count} running {if @running_count == 1,
                       do: "entry is",
-                      else: "entries are"} in this month. Clock out first to bill them.
+                      else: "entries are"} in this period. Clock out first to bill them.
                   </span>
                 </div>
 
@@ -608,7 +678,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
                 <%= if @groups == [] do %>
                   <div id="no-entries" class="text-center py-10 text-base-content/60">
                     <.icon name="hero-inbox" class="size-10 text-base-content/30" />
-                    <p class="mt-2">No unbilled time in {Calendar.strftime(@month, "%B %Y")}.</p>
+                    <p class="mt-2">No unbilled time in {period_text(@period)}.</p>
                   </div>
                 <% else %>
                   <div class="flex gap-2 justify-end">
@@ -1084,7 +1154,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
                 </div>
 
                 <p :if={@unselected_count > 0} id="unselected-hint" class="text-xs text-warning">
-                  Not selected in this month: {@unselected_count} {if @unselected_count == 1,
+                  Not selected in this period: {@unselected_count} {if @unselected_count == 1,
                     do: "entry",
                     else: "entries"}, {Format.duration(@unselected_minutes)} h.
                 </p>

@@ -563,6 +563,85 @@ defmodule PotionZeitgeistWeb.InvoicesLiveTest do
     assert has_element?(view, "#invoice-month option[selected][value='2026-04']")
   end
 
+  test "the service period can be part of a month or span several months", ctx do
+    template = template_fixture()
+    [first, second] = ctx.entries
+    november = entry_fixture(ctx.admin, "2026-11-02 08:00:00", "2026-11-02 09:00:00", ctx.project)
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/admin/invoices/new")
+
+    view |> form("#invoice-form", invoice: %{month: "2026-10"}) |> render_change()
+    assert has_element?(view, "#invoice-period-start[value='2026-10-01']")
+    assert has_element?(view, "#invoice-period-end[value='2026-10-31']")
+    assert has_element?(view, "#entry-#{first.id}")
+
+    # From the second day on, the first entry is not listed any more.
+    view |> form("#invoice-form", invoice: %{period_start: "2026-10-02"}) |> render_change()
+    refute has_element?(view, "#entry-#{first.id}")
+    assert has_element?(view, "#entry-#{second.id}")
+    assert has_element?(view, "#invoice-month option[selected]", "Custom period")
+
+    # Into November, its entries are listed too.
+    view |> form("#invoice-form", invoice: %{period_end: "2026-11-15"}) |> render_change()
+    assert has_element?(view, "#entry-#{november.id}")
+
+    # An end before the start keeps the entries and cannot be saved.
+    view |> form("#invoice-form", invoice: %{period_end: "2026-09-30"}) |> render_change()
+    assert has_element?(view, "#entry-#{november.id}")
+
+    assert view |> form("#invoice-form") |> render_submit() =~
+             "must not be before the start of the service period"
+
+    view |> form("#invoice-form", invoice: %{period_end: "2026-11-15"}) |> render_change()
+    view |> element("#select-all") |> render_click()
+
+    {:ok, show, _html} =
+      view
+      |> form("#invoice-form",
+        invoice: %{
+          hourly_rate: "80",
+          template_id: template.id,
+          recipient: "Kunde GmbH\nWeg 2\n10115 Berlin"
+        }
+      )
+      |> render_submit()
+      |> follow_redirect(ctx.conn)
+
+    [invoice] = Invoicing.list_invoices()
+    assert {invoice.period_start, invoice.period_end} == {~D[2026-10-02], ~D[2026-11-15]}
+    assert Enum.sort(Invoicing.entry_ids(invoice)) == Enum.sort([second.id, november.id])
+    assert has_element?(show, "#invoice-letter", "02.10.2026 – 15.11.2026")
+
+    # The draft opens with its period and entries, and a month picked again
+    # bills the whole month.
+    {:ok, edit, _html} = live(ctx.conn, ~p"/admin/invoices/#{invoice}/edit")
+    assert has_element?(edit, "#invoice-period-start[value='2026-10-02']")
+    assert has_element?(edit, "#entry-#{november.id}[checked]")
+
+    edit |> form("#invoice-form", invoice: %{month: "2026-10"}) |> render_change()
+    assert has_element?(edit, "#invoice-period-start[value='2026-10-01']")
+    assert has_element?(edit, "#invoice-period-end[value='2026-10-31']")
+    assert has_element?(edit, "#entry-#{first.id}")
+    refute has_element?(edit, "#entry-#{november.id}")
+  end
+
+  test "the invoice after one for part of a month bills the rest of that month", ctx do
+    [first, second] = ctx.entries
+
+    base =
+      draft_fixture(template_fixture(), [first], %{
+        "month" => "",
+        "period_start" => "2026-10-01",
+        "period_end" => "2026-10-01"
+      })
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/admin/invoices/new?#{[from: base.id]}")
+
+    assert has_element?(view, "#invoice-period-start[value='2026-10-02']")
+    assert has_element?(view, "#invoice-period-end[value='2026-10-31']")
+    assert has_element?(view, "#entry-#{second.id}")
+  end
+
   test "a draft deleted in another tab leaves its pages", ctx do
     invoice = draft_fixture(template_fixture(), ctx.entries)
     {:ok, show, _html} = live(ctx.conn, ~p"/admin/invoices/#{invoice}")

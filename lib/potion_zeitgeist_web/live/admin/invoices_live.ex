@@ -100,7 +100,9 @@ defmodule PotionZeitgeistWeb.Admin.InvoicesLive do
                 </td>
                 <td class="text-sm">{Format.date(invoice.invoice_date)}</td>
                 <td class="text-sm max-w-xs truncate">{first_line(invoice.recipient)}</td>
-                <td class="text-sm">{Format.month(invoice.period_start)}</td>
+                <td class="text-sm">
+                  {Format.period_label(invoice.period_start, invoice.period_end)}
+                </td>
                 <td class="text-right font-mono text-sm whitespace-nowrap">
                   {Format.money(invoice.gross_total)}
                 </td>

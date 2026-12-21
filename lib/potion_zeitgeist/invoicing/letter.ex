@@ -43,7 +43,7 @@ defmodule PotionZeitgeist.Invoicing.Letter do
     {"rechnungsdatum", "Invoice date"},
     {"faellig_am", "Due date"},
     {"leistungszeitraum", "Service period, e.g. 01.10.2026 – 31.10.2026"},
-    {"monat", "Billed month, e.g. Oktober 2026"},
+    {"monat", "Billed month, e.g. Oktober 2026 (where the service period starts)"},
     {"empfaenger", "Recipient address"},
     {"positionen", "Table of items with totals (letter text only)"},
     {"stunden", "Total hours of the time entries (empty without time entries)"},
@@ -369,9 +369,11 @@ defmodule PotionZeitgeist.Invoicing.Letter do
   def document_title(%Invoice{} = invoice) do
     recipient = invoice.recipient |> to_string() |> String.split(["\r\n", "\n"]) |> List.first("")
 
+    period = Format.period_label(invoice.period_start, invoice.period_end)
+
     title =
       case invoice.status do
-        "draft" -> "ENTWURF Rechnung #{recipient} #{Format.month(invoice.period_start)}"
+        "draft" -> "ENTWURF Rechnung #{recipient} #{period}"
         "cancelled" -> "Rechnung #{invoice.number} #{recipient} (storniert)"
         _ -> "Rechnung #{invoice.number} #{recipient}"
       end

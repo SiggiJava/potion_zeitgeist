@@ -451,5 +451,9 @@ defmodule PotionZeitgeist.Invoicing.LetterTest do
 
     assert Letter.document_title(issued_invoice(%{status: "draft", number: nil})) ==
              "ENTWURF Rechnung Kunde GmbH Oktober 2026"
+
+    # A service period that is not a whole month is named with its days.
+    draft = issued_invoice(%{status: "draft", number: nil, period_end: ~D[2026-10-19]})
+    assert Letter.document_title(draft) == "ENTWURF Rechnung Kunde GmbH 01.10.2026 – 19.10.2026"
   end
 end
