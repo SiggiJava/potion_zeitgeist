@@ -573,17 +573,27 @@ defmodule PotionZeitgeistWeb.InvoicesLiveTest do
     view |> form("#invoice-form", invoice: %{month: "2026-10"}) |> render_change()
     assert has_element?(view, "#invoice-period-start[value='2026-10-01']")
     assert has_element?(view, "#invoice-period-end[value='2026-10-31']")
-    assert has_element?(view, "#entry-#{first.id}")
+    view |> element("#select-all") |> render_click()
+    assert has_element?(view, "#entry-#{first.id}[checked]")
 
     # From the second day on, the first entry is not listed any more.
     view |> form("#invoice-form", invoice: %{period_start: "2026-10-02"}) |> render_change()
     refute has_element?(view, "#entry-#{first.id}")
-    assert has_element?(view, "#entry-#{second.id}")
+    assert has_element?(view, "#entry-#{second.id}[checked]")
     assert has_element?(view, "#invoice-month option[selected]", "Custom period")
 
+    # Listed again, it is still selected, and the whole month shows as such.
+    view |> form("#invoice-form", invoice: %{period_start: "2026-10-01"}) |> render_change()
+    assert has_element?(view, "#entry-#{first.id}[checked]")
+    assert has_element?(view, "#invoice-month option[selected][value='2026-10']")
+
     # Into November, its entries are listed too.
-    view |> form("#invoice-form", invoice: %{period_end: "2026-11-15"}) |> render_change()
+    view
+    |> form("#invoice-form", invoice: %{period_start: "2026-10-02", period_end: "2026-11-15"})
+    |> render_change()
+
     assert has_element?(view, "#entry-#{november.id}")
+    refute has_element?(view, "#entry-#{november.id}[checked]")
 
     # An end before the start keeps the entries and cannot be saved.
     view |> form("#invoice-form", invoice: %{period_end: "2026-09-30"}) |> render_change()
@@ -607,6 +617,7 @@ defmodule PotionZeitgeistWeb.InvoicesLiveTest do
       |> render_submit()
       |> follow_redirect(ctx.conn)
 
+    # The first entry, selected but not in the period, is not billed.
     [invoice] = Invoicing.list_invoices()
     assert {invoice.period_start, invoice.period_end} == {~D[2026-10-02], ~D[2026-11-15]}
     assert Enum.sort(Invoicing.entry_ids(invoice)) == Enum.sort([second.id, november.id])

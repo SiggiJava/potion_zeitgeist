@@ -9,7 +9,9 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
   of the last save are shown through `to_form/2`'s `:errors`.
 
   Time entries and flat hours are selected by their ids, kept apart in
-  `:selected` and `:selected_bookings`.
+  `:selected` and `:selected_bookings`. Only those the page lists for the
+  service period are billed; selected ones that drop out of the list when
+  the period changes stay selected for when it lists them again.
 
   The other items are rows the page adds and removes itself, each with an
   id of its own, see `merge_manual_items/2`.
@@ -212,10 +214,13 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
 
   @impl true
   def handle_event("select_all", _params, socket) do
-    %{entries: entries, bookings: bookings} = socket.assigns
+    {entries, bookings} = listed(socket)
 
     {:noreply,
-     socket |> select(Enum.map(entries, & &1.id), Enum.map(bookings, & &1.id)) |> refresh()}
+     socket
+     |> assign(:selected, MapSet.union(socket.assigns.selected, entries))
+     |> assign(:selected_bookings, MapSet.union(socket.assigns.selected_bookings, bookings))
+     |> refresh()}
   end
 
   @impl true
@@ -227,10 +232,12 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
   def handle_event("save", %{"invoice" => incoming}, socket) do
     socket = apply_params(socket, incoming, nil)
 
+    {entry_ids, booking_ids} = billed_ids(socket)
+
     params =
       socket.assigns.params
-      |> Map.put("entry_ids", MapSet.to_list(socket.assigns.selected))
-      |> Map.put("booking_ids", MapSet.to_list(socket.assigns.selected_bookings))
+      |> Map.put("entry_ids", entry_ids)
+      |> Map.put("booking_ids", booking_ids)
 
     result =
       case socket.assigns.invoice do
@@ -302,15 +309,17 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
     period_changed? =
       params["period_start"] != old["period_start"] or params["period_end"] != old["period_end"]
 
+    listed_before = listed(socket)
+
     cond do
       # Picking a month bills the whole month.
       month && params["month"] != old["month"] ->
         socket
         |> put_period(params, Invoicing.month_range(month))
-        |> select(selected, selected_bookings)
+        |> take_selection(selected, selected_bookings, listed_before)
 
-      # While a day is typed, cleared or before the start, the entries of the
-      # last valid period stay; saving shows what is wrong.
+      # While a day is cleared or before the start, the entries of the last
+      # valid period stay; saving shows what is wrong.
       period_changed? ->
         socket =
           case Invoicing.parse_period(params) do
@@ -318,7 +327,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
             :error -> assign(socket, :params, params)
           end
 
-        select(socket, selected, selected_bookings)
+        take_selection(socket, selected, selected_bookings, listed_before)
 
       target == ["invoice", "base_id"] and base_id not in [nil, ""] and
           base_id != old["base_id"] ->
@@ -327,7 +336,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
       true ->
         socket
         |> assign(:params, params)
-        |> select(selected, selected_bookings)
+        |> take_selection(selected, selected_bookings, listed_before)
     end
   end
 
@@ -404,11 +413,52 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
     |> assign(:month_options, month_options(socket.assigns.today, socket.assigns.invoice, period))
   end
 
-  # Only ids of entries and flat hours shown for the period count.
+  # Selects the given entries and flat hours of the list, and nothing else.
   defp select(socket, entry_ids, booking_ids) do
     socket
     |> assign(:selected, shown_ids(entry_ids, socket.assigns.entries))
     |> assign(:selected_bookings, shown_ids(booking_ids, socket.assigns.bookings))
+  end
+
+  # The selected entries and flat hours the page lists, which are billed.
+  defp billed_ids(socket) do
+    {entries, bookings} = listed(socket)
+
+    {socket.assigns.selected |> MapSet.intersection(entries) |> MapSet.to_list(),
+     socket.assigns.selected_bookings |> MapSet.intersection(bookings) |> MapSet.to_list()}
+  end
+
+  # Ids of the time entries and flat hours the page lists, as strings.
+  defp listed(socket) do
+    {MapSet.new(socket.assigns.entries, &to_string(&1.id)),
+     MapSet.new(socket.assigns.bookings, &to_string(&1.id))}
+  end
+
+  # Takes over the checkboxes the browser sent with the form: of the entries
+  # and flat hours it listed (`listed_before`) or the page lists now, the
+  # ones sent are selected and the others not. Selected ones the browser
+  # did not list stay selected, so entries that dropped out of the list for
+  # another period come back checked.
+  defp take_selection(socket, entry_ids, booking_ids, {entries_before, bookings_before}) do
+    {entries_now, bookings_now} = listed(socket)
+    %{selected: selected, selected_bookings: selected_bookings} = socket.assigns
+
+    socket
+    |> assign(:selected, merge_selection(selected, entry_ids, entries_before, entries_now))
+    |> assign(
+      :selected_bookings,
+      merge_selection(selected_bookings, booking_ids, bookings_before, bookings_now)
+    )
+  end
+
+  defp merge_selection(selected, sent_ids, listed_before, listed_now) do
+    sent =
+      sent_ids
+      |> List.wrap()
+      |> MapSet.new(&to_string/1)
+      |> MapSet.intersection(MapSet.union(listed_before, listed_now))
+
+    selected |> MapSet.difference(listed_before) |> MapSet.union(sent)
   end
 
   defp shown_ids(ids, records) do
@@ -632,17 +682,22 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceFormLive do
                   />
                 </div>
                 <div class="grid gap-x-4 sm:grid-cols-2">
+                  <%!-- Sent when the field is left: while a day is typed, the
+                       date field holds days in between, such as the 1st on
+                       the way to the 19th. --%>
                   <.input
                     field={@form[:period_start]}
                     id="invoice-period-start"
                     type="date"
                     label="Service period from"
+                    phx-debounce="blur"
                   />
                   <.input
                     field={@form[:period_end]}
                     id="invoice-period-end"
                     type="date"
                     label="Service period to"
+                    phx-debounce="blur"
                   />
                 </div>
                 <p id="period-hint" class="text-xs text-base-content/50 -mt-2">
