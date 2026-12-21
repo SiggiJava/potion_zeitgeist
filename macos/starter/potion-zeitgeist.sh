@@ -95,7 +95,7 @@ The data lives in Docker Desktop: uninstalling Docker Desktop or resetting it to
     err_no_compose) m "Docker ist installiert, aber Docker Compose fehlt. Bitte Docker Desktop installieren oder aktualisieren." "Docker is installed, but Docker Compose is missing. Please install or update Docker Desktop." ;;
     err_engine_timeout) m "Docker Desktop antwortet nicht. Falls es ein Fenster zeigt (z. B. die Nutzungsbedingungen beim ersten Start), dort bitte fertig klicken und Potion Zeitgeist danach wieder starten." "Docker Desktop does not answer. If it shows a window (e.g. its terms on the first start), please finish there and start Potion Zeitgeist again." ;;
     err_no_engine_app) m "Docker Desktop wurde nicht gefunden. Bitte Docker Desktop installieren." "Docker Desktop was not found. Please install Docker Desktop." ;;
-    err_port) m "Der Port $(app_port) ist schon von einem anderen Programm belegt. Bitte das andere Programm beenden oder in der Datei .env im Ordner „$APP_HOME“ eine Zeile APP_PORT=4001 eintragen." "Port $(app_port) is already used by another program. Please quit that program, or add the line APP_PORT=4001 to the file .env in the folder \"$APP_HOME\"." ;;
+    err_port) m "Der Port $(app_port) ist schon von einem anderen Programm belegt. Bitte das andere Programm beenden oder in der Datei .env im Ordner „${APP_HOME}“ eine Zeile APP_PORT=4001 eintragen." "Port $(app_port) is already used by another program. Please quit that program, or add the line APP_PORT=4001 to the file .env in the folder \"${APP_HOME}\"." ;;
     err_start) m "Potion Zeitgeist konnte nicht gestartet werden. Einzelheiten stehen im Protokoll." "Potion Zeitgeist could not be started. The log has the details." ;;
     err_key) m "Potion Zeitgeist startet nicht, weil der Schlüssel (VAULT_KEY) nicht zu den gespeicherten Daten passt. Die Daten sind unverändert. Bitte den Schlüssel aus der letzten Datensicherung wiederherstellen (siehe Anleitung)." "Potion Zeitgeist does not start because the key (VAULT_KEY) does not match the stored data. The data is unchanged. Please restore the key from the last backup (see the instructions)." ;;
     err_download_first) m "Potion Zeitgeist konnte nicht heruntergeladen werden. Besteht eine Internetverbindung?" "Potion Zeitgeist could not be downloaded. Is there an internet connection?" ;;
@@ -104,7 +104,7 @@ The data lives in Docker Desktop: uninstalling Docker Desktop or resetting it to
     err_backup_access) m "Kein Zugriff auf den Ordner Dokumente. Bitte unter Systemeinstellungen › Datenschutz & Sicherheit › Dateien und Ordner für Potion Zeitgeist erlauben und die Sicherung wiederholen." "No access to the Documents folder. Please allow it for Potion Zeitgeist under System Settings › Privacy & Security › Files and Folders and try again." ;;
     err_not_running) m "Potion Zeitgeist läuft nicht." "Potion Zeitgeist is not running." ;;
     err_stop) m "Potion Zeitgeist konnte nicht beendet werden. Einzelheiten stehen im Protokoll." "Potion Zeitgeist could not be stopped. The log has the details." ;;
-    err_files) m "Der Ordner „$APP_HOME“ kann nicht angelegt werden." "The folder \"$APP_HOME\" cannot be created." ;;
+    err_files) m "Der Ordner „${APP_HOME}“ kann nicht angelegt werden." "The folder \"${APP_HOME}\" cannot be created." ;;
     err_unknown) m "Etwas ist schiefgegangen. Einzelheiten stehen im Protokoll." "Something went wrong. The log has the details." ;;
     *) printf '%s' "$1" ;;
   esac
