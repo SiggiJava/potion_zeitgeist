@@ -301,6 +301,29 @@ GitHub creates the package as private on the first publish. Make it public once 
 
 ---
 
+## Mac starter app
+
+For people who don't want to use a terminal: **Potion Zeitgeist.app** starts the Docker package above with a double click and opens it in the browser. It needs [Docker Desktop](https://www.docker.com/products/docker-desktop/) and nothing else. Download: [Potion-Zeitgeist-Mac.zip](https://github.com/SiggiJava/potion_zeitgeist/releases/download/mac-starter/Potion-Zeitgeist-Mac.zip); step-by-step instructions in German and English are on the [release page](https://github.com/SiggiJava/potion_zeitgeist/releases/tag/mac-starter).
+
+What it does:
+
+- **First start:** checks Docker (offers the download when it is missing, opens Docker Desktop when it is not running), copies its `docker-compose.yml` to `~/Library/Application Support/Potion Zeitgeist/`, downloads the image, starts it, backs up the generated keys right away and opens http://localhost:4000.
+- **When the app already runs:** offers *Open in browser*, *Back up data*, *Update to the newest version* (backup, `docker compose pull`, restart) and *Stop* (`docker compose stop`, the data is kept).
+- **Backups** (`backup.dump` and `secrets.env.backup`, as in [Backup and restore](#backup-and-restore)) go to `~/Documents/Potion Zeitgeist/Backups/<date>/`: weekly when the app is opened through the starter, before every update, and from the menu.
+- Texts in German on a Mac set to German, otherwise in English. Log: `~/Library/Logs/Potion Zeitgeist.log`.
+
+It is an ordinary Docker installation: the compose project is `potion_zeitgeist` with the same volumes, so everything in the [Docker](#docker) section applies. Settings go into `~/Library/Application Support/Potion Zeitgeist/.env`; run the README's `docker compose` commands (e.g. a restore) in that folder. If this Mac already runs Potion Zeitgeist with Docker from another folder, the starter takes over the same installation and data; copy that folder's `.env` over first if it changes settings such as `APP_PORT`.
+
+**Unsigned app:** the app is only signed ad hoc, not with an Apple Developer ID, and not notarized. macOS therefore blocks the first start; it is allowed once under System Settings › Privacy & Security › Open Anyway. Signing and notarizing would need an Apple Developer Program membership.
+
+### Building the starter app (maintainers)
+
+The sources are in `macos/`: `starter/Potion Zeitgeist.applescript` (dialogs and progress), `starter/potion-zeitgeist.sh` (the work, called by the AppleScript; written for the bash 3.2 of macOS) and `starter/AppIcon.png`. `macos/build-starter.sh` compiles them on a Mac into `dist/Potion Zeitgeist.app` and `dist/Potion-Zeitgeist-Mac.zip`; it copies the repository's `docker-compose.yml` into the app.
+
+CI (`.github/workflows/ci.yml`) tests the helper script with the built image on Linux (macOS runners cannot run Docker, see `.github/scripts/mac-starter-test.sh`), builds and checks the app on a macOS runner (the zip is attached to every run as an artifact), and after a push to `main` replaces the download in the release `mac-starter`.
+
+---
+
 ## License
 
 [MIT](LICENSE) — Copyright (c) 2026 Michael Piegza

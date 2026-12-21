@@ -42,3 +42,6 @@ npm-debug.log
 secrets.env
 secrets.env.*
 *.dump
+
+# The Mac starter app built by macos/build-starter.sh.
+/dist/
