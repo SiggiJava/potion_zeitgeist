@@ -200,8 +200,11 @@ folder="$(helper backup)" || fail "backup"
 
 step "Restore check: the dump holds the app's tables"
 docker compose -f "$PZ_HOME/docker-compose.yml" --project-directory "$PZ_HOME" cp "$folder/backup.dump" db:/tmp/check.dump
-docker compose -f "$PZ_HOME/docker-compose.yml" --project-directory "$PZ_HOME" exec -T db \
-  pg_restore --list /tmp/check.dump | grep -q 'TABLE public users' || fail "users table missing in the dump"
+# Listed into a variable first: grep -q stops reading at the first match, and
+# with pipefail the writer's broken pipe would fail the check at random.
+listing="$(docker compose -f "$PZ_HOME/docker-compose.yml" --project-directory "$PZ_HOME" exec -T db \
+  pg_restore --list /tmp/check.dump)" || fail "pg_restore cannot read the dump"
+grep -q 'TABLE public users' <<<"$listing" || fail "users table missing in the dump"
 
 step "Stop keeps the data, the next start is not a first start"
 helper stop || fail "stop"
