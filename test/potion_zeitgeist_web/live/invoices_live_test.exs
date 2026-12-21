@@ -599,8 +599,13 @@ defmodule PotionZeitgeistWeb.InvoicesLiveTest do
     view |> form("#invoice-form", invoice: %{period_end: "2026-09-30"}) |> render_change()
     assert has_element?(view, "#entry-#{november.id}")
 
-    assert view |> form("#invoice-form") |> render_submit() =~
+    view |> form("#invoice-form") |> render_submit()
+
+    assert has_element?(
+             view,
+             "#invoice-form",
              "must not be before the start of the service period"
+           )
 
     view |> form("#invoice-form", invoice: %{period_end: "2026-11-15"}) |> render_change()
     view |> element("#select-all") |> render_click()
