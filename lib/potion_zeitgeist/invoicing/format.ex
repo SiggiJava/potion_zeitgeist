@@ -29,6 +29,18 @@ defmodule PotionZeitgeist.Invoicing.Format do
 
   def period(_first, _last), do: ""
 
+  @doc """
+  A service period for lists: \"Oktober 2026\" when it is one whole month,
+  otherwise as `period/2`.
+  """
+  def period_label(%Date{} = first, %Date{} = last) do
+    if first == Date.beginning_of_month(first) and last == Date.end_of_month(first),
+      do: month(first),
+      else: period(first, last)
+  end
+
+  def period_label(first, last), do: period(first, last)
+
   @doc "`Decimal.new(\"1234.5\")` becomes \"1.234,50 €\"."
   def money(nil), do: ""
   def money(amount), do: number(amount, 2) <> " €"

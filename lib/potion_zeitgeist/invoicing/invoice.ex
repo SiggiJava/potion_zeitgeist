@@ -85,6 +85,7 @@ defmodule PotionZeitgeist.Invoicing.Invoice do
     |> cast_vat_rate(attrs)
     |> validate_recipient()
     |> validate_dates()
+    |> validate_period()
     |> foreign_key_constraint(:template_id, message: "was deleted, pick another one")
     |> check_constraint(:vat_rate, name: :invoices_tax_valid, message: "is not valid")
   end
@@ -181,6 +182,17 @@ defmodule PotionZeitgeist.Invoicing.Invoice do
   @doc "Whether the invoice gave its number back for a new invoice."
   def number_released?(%__MODULE__{number_released_at: released_at}), do: not is_nil(released_at)
 
+  @doc """
+  Whether `first` to `last` can be the service period of an invoice: in
+  order, and in years a typo cannot produce (such as 0202 for 2026, which
+  a date field gives while the year is typed).
+  """
+  def valid_period?(%Date{} = first, %Date{} = last) do
+    Date.compare(first, last) != :gt and valid_year?(first) and valid_year?(last)
+  end
+
+  defp valid_year?(%Date{year: year}), do: year in 2000..2999
+
   def draft?(%__MODULE__{status: "draft"}), do: true
   def draft?(_invoice), do: false
 
@@ -241,6 +253,30 @@ defmodule PotionZeitgeist.Invoicing.Invoice do
     case LetterLayout.check(get_field(changeset, :recipient), :recipient) do
       :ok -> changeset
       {:error, message} -> add_error(changeset, :recipient, message)
+    end
+  end
+
+  # The service period is printed as "Leistungszeitraum". It may lie
+  # before or after the invoice date (for an invoice in advance).
+  defp validate_period(changeset) do
+    first = get_field(changeset, :period_start)
+    last = get_field(changeset, :period_end)
+
+    changeset =
+      Enum.reduce([period_start: first, period_end: last], changeset, fn
+        {field, %Date{} = date}, changeset ->
+          if valid_year?(date),
+            do: changeset,
+            else: add_error(changeset, field, "is not a valid date")
+
+        _field, changeset ->
+          changeset
+      end)
+
+    if first && last && Date.compare(last, first) == :lt do
+      add_error(changeset, :period_end, "must not be before the start of the service period")
+    else
+      changeset
     end
   end
 

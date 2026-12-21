@@ -3,9 +3,11 @@ defmodule PotionZeitgeist.Invoicing do
   Invoices for booked project time, and the letter templates they are printed with.
 
   An invoice bills the time entries and flat hours (see
-  `PotionZeitgeist.TimeTracking.FlatBooking`) of a month, one item per
-  project, and can have other items entered on the form, such as material
-  or flat fees (see `PotionZeitgeist.Invoicing.ManualItem`), or only those.
+  `PotionZeitgeist.TimeTracking.FlatBooking`) of its service period, one
+  item per project, and can have other items entered on the form, such as
+  material or flat fees (see `PotionZeitgeist.Invoicing.ManualItem`), or
+  only those. The service period is a month unless it was changed on the
+  form, and it is printed on the invoice as "Leistungszeitraum".
 
   An invoice starts as a draft that can be edited and deleted. Issuing it
   assigns the invoice number and freezes the letter texts. An issued invoice
@@ -161,28 +163,40 @@ defmodule PotionZeitgeist.Invoicing do
     {Date.beginning_of_month(date), Date.end_of_month(date)}
   end
 
-  # The UTC times (naive, as stored) between which the month of `date` lies
-  # in the app's time zone: from its first midnight to the next month's.
-  defp month_bounds(%Date{} = date) do
-    {first, last} = month_range(date)
+  @doc """
+  Whether the service period from `first` to `last` is one whole month.
+  """
+  def whole_month?(%Date{} = first, %Date{} = last), do: month_range(first) == {first, last}
+  def whole_month?(_first, _last), do: false
+
+  # A service period `{first, last}`, or a date standing for its month.
+  defp to_period(%Date{} = month), do: month_range(month)
+  defp to_period({%Date{}, %Date{}} = period), do: period
+
+  # The UTC times (naive, as stored) between which the days of the period
+  # lie in the app's time zone: from the first midnight to the one after the
+  # last day.
+  defp period_bounds(period) do
+    {first, last} = to_period(period)
     LocalTime.day_range(first, last)
   end
 
   @doc """
-  Completed time entries of all users with a clock-in in the month of `month`
-  that are not on another draft or issued invoice. Entries already on
-  `invoice` (when editing a draft) are included. Days count by clock-in date
-  in the app's time zone (see `PotionZeitgeist.LocalTime`), as in the CSV
-  export.
+  Completed time entries of all users with a clock-in in the service period
+  that are not on another draft or issued invoice. The period is
+  `{first_day, last_day}`, or a date for its whole month. Entries already
+  on `invoice` (when editing a draft) are included. Days count by clock-in
+  date in the app's time zone (see `PotionZeitgeist.LocalTime`), as in the
+  CSV export.
   """
-  def billable_entries(%Date{} = month, invoice \\ nil, opts \\ []) do
-    {month_start, month_end} = month_bounds(month)
+  def billable_entries(period, invoice \\ nil, opts \\ []) do
+    {period_start, period_end} = period_bounds(period)
 
     from(e in TimeEntry,
       as: :entry,
       where: not is_nil(e.clock_out),
-      where: e.clock_in >= ^month_start,
-      where: e.clock_in < ^month_end,
+      where: e.clock_in >= ^period_start,
+      where: e.clock_in < ^period_end,
       order_by: [asc: e.clock_in, asc: e.id],
       preload: [:user, :project]
     )
@@ -216,14 +230,18 @@ defmodule PotionZeitgeist.Invoicing do
   defp on_other_invoices(on_invoice, _invoice), do: on_invoice
 
   @doc """
-  Flat hours of all users booked for the month of `month` that are not on
-  another draft or issued invoice. Flat hours already on `invoice` (when
-  editing a draft) are included.
+  Flat hours of all users booked for a month that has days in the service
+  period (`{first_day, last_day}`, or a date for its whole month), and that
+  are not on another draft or issued invoice. Flat hours already on
+  `invoice` (when editing a draft) are included.
   """
-  def billable_bookings(%Date{} = month, invoice \\ nil, opts \\ []) do
+  def billable_bookings(period, invoice \\ nil, opts \\ []) do
+    {first, last} = to_period(period)
+
     from(b in FlatBooking,
       as: :booking,
-      where: b.month == ^Date.beginning_of_month(month),
+      where: b.month >= ^Date.beginning_of_month(first),
+      where: b.month <= ^last,
       order_by: [asc: b.id],
       preload: [:user, :project]
     )
@@ -235,15 +253,18 @@ defmodule PotionZeitgeist.Invoicing do
   defp maybe_lock(query, true), do: lock(query, "FOR UPDATE")
   defp maybe_lock(query, _), do: query
 
-  @doc "Number of entries in the month of `month` that are still running."
-  def running_entry_count(%Date{} = month) do
-    {month_start, month_end} = month_bounds(month)
+  @doc """
+  Number of entries in the service period (`{first_day, last_day}`, or a
+  date for its whole month) that are still running.
+  """
+  def running_entry_count(period) do
+    {period_start, period_end} = period_bounds(period)
 
     Repo.aggregate(
       from(e in TimeEntry,
         where: is_nil(e.clock_out),
-        where: e.clock_in >= ^month_start,
-        where: e.clock_in < ^month_end
+        where: e.clock_in >= ^period_start,
+        where: e.clock_in < ^period_end
       ),
       :count
     )
@@ -296,7 +317,7 @@ defmodule PotionZeitgeist.Invoicing do
 
     current = Date.beginning_of_month(today)
     previous = current |> Date.add(-1) |> Date.beginning_of_month()
-    draft_month = invoice && invoice.period_start
+    draft_month = invoice && invoice.period_start && Date.beginning_of_month(invoice.period_start)
     shown = shown && Date.beginning_of_month(shown)
 
     [current, previous, draft_month, shown | Map.keys(unbilled)]
@@ -356,8 +377,8 @@ defmodule PotionZeitgeist.Invoicing do
 
   @doc """
   Form values for a new invoice: today's date, the payment term and the month
-  before `today`. With a `base` invoice, recipient, template, tax, rates,
-  descriptions and payment term are copied from it.
+  before `today` as service period. With a `base` invoice, recipient,
+  template, tax, rates, descriptions and payment term are copied from it.
   """
   def new_invoice_params(today, base \\ nil) do
     month = today |> Date.beginning_of_month() |> Date.add(-1) |> Date.beginning_of_month()
@@ -370,34 +391,65 @@ defmodule PotionZeitgeist.Invoicing do
           limit: 1
       )
 
-    defaults = %{
-      "base_id" => "",
-      "month" => month_param(month),
-      "template_id" => default_template_id(),
-      "recipient" => "",
-      "invoice_date" => Date.to_iso8601(today),
-      "due_date" => today |> Date.add(@payment_days) |> Date.to_iso8601(),
-      "tax_mode" => (last && last.tax_mode) || "small_business",
-      "vat_rate" => last_standard_vat_rate(),
-      "rate_mode" => "single",
-      "hourly_rate" => "",
-      "show_timesheet" => "true",
-      "rates" => last_item_values(:hourly_rate),
-      "descriptions" => last_item_values(:description),
-      "entry_ids" => [],
-      "booking_ids" => [],
-      "manual_items" => []
-    }
+    defaults =
+      month
+      |> month_range()
+      |> period_params()
+      |> Map.merge(%{
+        "base_id" => "",
+        "template_id" => default_template_id(),
+        "recipient" => "",
+        "invoice_date" => Date.to_iso8601(today),
+        "due_date" => today |> Date.add(@payment_days) |> Date.to_iso8601(),
+        "tax_mode" => (last && last.tax_mode) || "small_business",
+        "vat_rate" => last_standard_vat_rate(),
+        "rate_mode" => "single",
+        "hourly_rate" => "",
+        "show_timesheet" => "true",
+        "rates" => last_item_values(:hourly_rate),
+        "descriptions" => last_item_values(:description),
+        "entry_ids" => [],
+        "booking_ids" => [],
+        "manual_items" => []
+      })
 
     if base, do: apply_base(defaults, base), else: defaults
   end
 
   @doc """
+  The form values of the service period `{first, last}`: its days, and the
+  month to show in the month select, which is `""` when the period is not
+  one whole month.
+  """
+  def period_params({%Date{} = first, %Date{} = last}) do
+    %{
+      "month" => if(whole_month?(first, last), do: month_param(first), else: ""),
+      "period_start" => Date.to_iso8601(first),
+      "period_end" => Date.to_iso8601(last)
+    }
+  end
+
+  @doc """
+  The service period `{first, last}` of the form `params`, or `:error`
+  while its days are missing, not valid or in the wrong order (the
+  changeset tells which, see `Invoice.draft_changeset/3`).
+  """
+  def parse_period(params) do
+    with %Date{} = first <- parse_date(params["period_start"]),
+         %Date{} = last <- parse_date(params["period_end"]),
+         true <- Invoice.valid_period?(first, last) do
+      {:ok, {first, last}}
+    else
+      _ -> :error
+    end
+  end
+
+  @doc """
   Copies recipient, template, tax, rates, descriptions, time sheet setting and
-  payment term of `base` into the form `params`. The month stays. Without a
-  due date on `base`, the new invoice has none either. Items other than
-  time are not copied (see `manual_item_rows/1`), so material is not billed
-  twice by mistake.
+  payment term of `base` into the form `params`. The service period stays.
+  Without a due date on `base`, the new invoice has none either. Items other
+  than time are not copied (see `manual_item_rows/1`), so material is not
+  billed twice by mistake.
   """
   def apply_base(params, %Invoice{} = base) do
     base = Repo.preload(base, :items)
@@ -462,9 +514,10 @@ defmodule PotionZeitgeist.Invoicing do
   def edit_invoice_params(%Invoice{} = invoice) do
     invoice = Repo.preload(invoice, :items)
 
-    %{
+    {invoice.period_start, invoice.period_end}
+    |> period_params()
+    |> Map.merge(%{
       "base_id" => "",
-      "month" => month_param(invoice.period_start),
       "template_id" => invoice.template_id && to_string(invoice.template_id),
       "recipient" => invoice.recipient,
       "invoice_date" => Date.to_iso8601(invoice.invoice_date),
@@ -484,7 +537,7 @@ defmodule PotionZeitgeist.Invoicing do
       "entry_ids" => invoice |> entry_ids() |> Enum.map(&to_string/1),
       "booking_ids" => invoice |> booking_ids() |> Enum.map(&to_string/1),
       "manual_items" => manual_item_rows(invoice)
-    }
+    })
   end
 
   defp default_template_id do
@@ -624,13 +677,14 @@ defmodule PotionZeitgeist.Invoicing do
   end
 
   @doc """
-  Creates a draft from the form params: the invoice fields, `"month"`
-  (`"2026-10"`), `"entry_ids"`, `"booking_ids"` (flat hours), per project
-  `"rates"` and `"descriptions"` keyed by
-  `PotionZeitgeist.Invoicing.Calculation.item_key/1`, and `"manual_items"`,
-  the rows of the other items (see
+  Creates a draft from the form params: the invoice fields, the service
+  period `"period_start"` and `"period_end"` (ISO dates; without them the
+  whole month of `"month"`, such as `"2026-10"`), `"entry_ids"`,
+  `"booking_ids"` (flat hours), per project `"rates"` and `"descriptions"`
+  keyed by `PotionZeitgeist.Invoicing.Calculation.item_key/1`, and
+  `"manual_items"`, the rows of the other items (see
   `PotionZeitgeist.Invoicing.ManualItem.rows/1`). It needs time entries or
-  flat hours, other items, or both.
+  flat hours of the period, other items, or both.
   """
   def create_draft(params), do: save_draft(%Invoice{}, params)
 
@@ -638,9 +692,8 @@ defmodule PotionZeitgeist.Invoicing do
   def update_draft(%Invoice{} = invoice, params), do: save_draft(invoice, params)
 
   defp save_draft(invoice, params) do
-    params = normalize_params(params)
-    month = parse_month(params["month"])
-    {period_start, period_end} = if month, do: month_range(month), else: {nil, nil}
+    params = params |> normalize_params() |> put_period()
+    period = parse_period(params)
 
     entry_ids = id_params(params, "entry_ids")
     booking_ids = id_params(params, "booking_ids")
@@ -651,11 +704,13 @@ defmodule PotionZeitgeist.Invoicing do
       # Lock the entries and flat hours, so they cannot change while their
       # time is billed.
       {entries, bookings} =
-        if month do
-          {month |> billable_entries(invoice, lock: true) |> only_ids(entry_ids),
-           month |> billable_bookings(invoice, lock: true) |> only_ids(booking_ids)}
-        else
-          {[], []}
+        case period do
+          {:ok, period} ->
+            {period |> billable_entries(invoice, lock: true) |> only_ids(entry_ids),
+             period |> billable_bookings(invoice, lock: true) |> only_ids(booking_ids)}
+
+          :error ->
+            {[], []}
         end
 
       time_items = build_items(entries, bookings, params)
@@ -664,10 +719,7 @@ defmodule PotionZeitgeist.Invoicing do
 
       changeset =
         invoice
-        |> Invoice.draft_changeset(
-          Map.merge(params, %{"period_start" => period_start, "period_end" => period_end}),
-          time?: entry_ids != [] or booking_ids != []
-        )
+        |> Invoice.draft_changeset(params, time?: entry_ids != [] or booking_ids != [])
         |> put_totals(items)
         |> validate_entries(
           length(entries) + length(bookings),
@@ -687,6 +739,18 @@ defmodule PotionZeitgeist.Invoicing do
     |> case do
       {:ok, invoice} -> {:ok, get_invoice!(invoice.id)}
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # Params without a service period bill the whole month of "month".
+  defp put_period(params) do
+    if Map.has_key?(params, "period_start") or Map.has_key?(params, "period_end") do
+      params
+    else
+      case parse_month(params["month"]) do
+        nil -> params
+        month -> Map.merge(params, Map.delete(period_params(month_range(month)), "month"))
+      end
     end
   end
 
@@ -745,7 +809,11 @@ defmodule PotionZeitgeist.Invoicing do
           "select at least one time entry or flat hours, or add another item"
         )
 
-      found < selected ->
+      # Without a valid service period no entries were looked for; the
+      # period has its own error.
+      found < selected and
+        not Keyword.has_key?(changeset.errors, :period_start) and
+          not Keyword.has_key?(changeset.errors, :period_end) ->
         Ecto.Changeset.add_error(
           changeset,
           :entries,
@@ -1443,6 +1511,8 @@ defmodule PotionZeitgeist.Invoicing do
   def parse_month(_value), do: nil
 
   def month_param(%Date{} = date), do: Calendar.strftime(date, "%Y-%m")
+
+  defp parse_date(%Date{} = date), do: date
 
   defp parse_date(value) when is_binary(value) do
     case Date.from_iso8601(value) do

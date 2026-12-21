@@ -289,6 +289,8 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
     end
   end
 
+  defp period_label(invoice), do: Format.period_label(invoice.period_start, invoice.period_end)
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -302,7 +304,7 @@ defmodule PotionZeitgeistWeb.Admin.InvoiceLive do
             {@page_title} <.invoice_status status={@invoice.status} paid_on={@invoice.paid_on} />
           </h1>
           <p class="text-sm text-base-content/60">
-            {Format.month(@invoice.period_start)} · {Format.money(@invoice.gross_total)}
+            {period_label(@invoice)} · {Format.money(@invoice.gross_total)}
             <%= if @invoice.issued_at do %>
               · issued {LocalTime.strftime(@invoice.issued_at, "%Y-%m-%d")}
             <% end %>

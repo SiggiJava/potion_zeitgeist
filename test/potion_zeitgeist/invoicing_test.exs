@@ -67,9 +67,100 @@ defmodule PotionZeitgeist.InvoicingTest do
       # The month the form shows is always one of the choices.
       assert {~D[2026-04-01], 0} in Invoicing.month_choices(~D[2026-11-05], nil, ~D[2026-04-01])
     end
+
+    test "a service period of any days, also across months", ctx do
+      [_first | rest] = ctx.entries
+      # 08:00 UTC is 09:00 in Berlin in November.
+      november = entry_fixture(ctx.user, "2026-11-03 08:00:00", "2026-11-03 09:00:00")
+      entry_fixture(ctx.user, "2026-11-04 08:00:00", "2026-11-04 09:00:00")
+      entry_fixture(ctx.user, "2026-11-03 10:00:00", nil)
+
+      period = {~D[2026-10-02], ~D[2026-11-03]}
+      assert ids(Invoicing.billable_entries(period)) == ids(rest ++ [november])
+      assert Invoicing.running_entry_count(period) == 1
+      assert Invoicing.running_entry_count({~D[2026-10-02], ~D[2026-11-02]}) == 0
+      assert Invoicing.billable_entries({~D[2026-10-03], ~D[2026-11-02]}) == []
+
+      # Flat hours count for every period with days in their month.
+      september = flat_booking_fixture(ctx.user, "2026-09-01", "10")
+      october = flat_booking_fixture(ctx.user, "2026-10-01", "20")
+      december = flat_booking_fixture(ctx.user, "2026-12-01", "30")
+
+      assert ids(Invoicing.billable_bookings(period)) == [october.id]
+
+      assert ids(Invoicing.billable_bookings({~D[2026-09-30], ~D[2026-12-01]})) ==
+               [september.id, october.id, december.id]
+
+      assert Invoicing.billable_bookings({~D[2026-11-01], ~D[2026-11-30]}) == []
+    end
   end
 
   describe "drafts" do
+    test "bill a service period other than a whole month", ctx do
+      [first | rest] = ctx.entries
+
+      november =
+        entry_fixture(ctx.user, "2026-11-03 08:00:00", "2026-11-03 09:00:00", ctx.website)
+
+      params =
+        draft_params(ctx.template, rest ++ [november], %{
+          "month" => "",
+          "period_start" => "2026-10-02",
+          "period_end" => "2026-11-03"
+        })
+
+      assert {:ok, draft} = Invoicing.create_draft(params)
+      assert {draft.period_start, draft.period_end} == {~D[2026-10-02], ~D[2026-11-03]}
+      assert Enum.sort(Invoicing.entry_ids(draft)) == Enum.sort(ids(rest ++ [november]))
+      assert {"Leistungszeitraum", "02.10.2026 – 03.11.2026"} in Invoicing.letter(draft).info
+
+      assert %{"month" => "", "period_start" => "2026-10-02", "period_end" => "2026-11-03"} =
+               Invoicing.edit_invoice_params(draft)
+
+      # An entry before the period cannot be billed with it.
+      assert {:error, changeset} =
+               Invoicing.create_draft(%{params | "entry_ids" => [to_string(first.id)]})
+
+      assert %{entries: [_]} = errors_on(changeset)
+
+      # Without a period the whole month is billed.
+      draft = draft_fixture(ctx.template, [first])
+      assert {draft.period_start, draft.period_end} == {~D[2026-10-01], ~D[2026-10-31]}
+      assert Invoicing.edit_invoice_params(draft)["month"] == "2026-10"
+    end
+
+    test "the service period needs both days in order", ctx do
+      params = draft_params(ctx.template, ctx.entries)
+      with_period = &Map.merge(params, %{"period_start" => &1, "period_end" => &2})
+
+      assert {:error, changeset} =
+               Invoicing.create_draft(with_period.("2026-10-31", "2026-10-01"))
+
+      errors = errors_on(changeset)
+      assert errors.period_end == ["must not be before the start of the service period"]
+      # No entries are looked for without a valid period, so they are not
+      # reported as gone.
+      refute Map.has_key?(errors, :entries)
+
+      assert {:error, changeset} = Invoicing.create_draft(with_period.("", "2026-10-31"))
+      assert %{period_start: ["can't be blank"]} = errors_on(changeset)
+
+      # A year still being typed into a date field.
+      assert {:error, changeset} =
+               Invoicing.create_draft(with_period.("0202-10-01", "2026-10-31"))
+
+      assert %{period_start: ["is not a valid date"]} = errors_on(changeset)
+
+      # One day is a period too.
+      assert {:ok, draft} =
+               Invoicing.create_draft(%{
+                 with_period.("2026-10-02", "2026-10-02")
+                 | "entry_ids" => ctx.entries |> tl() |> Enum.map(&to_string(&1.id))
+               })
+
+      assert {"Leistungszeitraum", "02.10.2026"} in Invoicing.letter(draft).info
+    end
+
     test "bill the selected entries per project at one rate", ctx do
       draft = draft_fixture(ctx.template, ctx.entries, %{"hourly_rate" => "85,5"})
 
@@ -1282,6 +1373,26 @@ defmodule PotionZeitgeist.InvoicingTest do
       fresh = Invoicing.new_invoice_params(~D[2026-12-03])
       assert fresh["recipient"] == ""
       assert fresh["tax_mode"] == "small_business"
+      assert fresh["period_start"] == "2026-11-01"
+      assert fresh["period_end"] == "2026-11-30"
+    end
+
+    test "the service period of the form" do
+      assert Invoicing.period_params({~D[2026-10-01], ~D[2026-10-31]}) == %{
+               "month" => "2026-10",
+               "period_start" => "2026-10-01",
+               "period_end" => "2026-10-31"
+             }
+
+      # Not a whole month, so no month is picked.
+      assert Invoicing.period_params({~D[2026-10-01], ~D[2026-10-30]})["month"] == ""
+      assert Invoicing.period_params({~D[2026-10-15], ~D[2026-11-14]})["month"] == ""
+
+      period = &Invoicing.parse_period(%{"period_start" => &1, "period_end" => &2})
+      assert period.("2026-10-05", "2026-10-05") == {:ok, {~D[2026-10-05], ~D[2026-10-05]}}
+      assert period.("2026-10-05", "2026-10-04") == :error
+      assert period.("", "2026-10-04") == :error
+      assert period.("0026-10-01", "2026-10-04") == :error
     end
   end
 
