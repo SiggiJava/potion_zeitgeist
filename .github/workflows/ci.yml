@@ -335,25 +335,6 @@ jobs:
           MAC_TEST_ARTIFACTS: ${{ runner.temp }}/mac-app-test
         run: .github/scripts/mac-app-test.sh dist/Potion-Zeitgeist-Mac.zip
 
-      # TEMPORARY: window pictures and the launcher log in the job log.
-      - name: Show window pictures (temporary)
-        if: always() && matrix.arch == 'arm64'
-        run: |
-          base="${{ runner.temp }}/mac-app-test"
-          tail -n 80 "$base/logs/launcher.log" || true
-          for png in "$base"/windows/*/window-*.png; do
-            run="$(basename "$(dirname "$png")")"
-            echo "$run/$(basename "$png") $(sips -g pixelWidth -g pixelHeight "$png" | awk '/pixel/ {printf "%s ", $2}')"
-          done
-          for png in "$base"/windows/first/window-01.png "$base"/windows/again/window-*.png "$base"/windows/wrongkey/window-*.png "$base"/windows/nodump/window-*.png "$base"/windows/restore/window-*.png; do
-            [ -f "$png" ] || continue
-            sips -s format jpeg -s formatOptions 70 -Z 700 "$png" --out /tmp/snap.jpg >/dev/null
-            echo "BEGIN-SNAPSHOT $(basename "$(dirname "$png")")-$(basename "$png" .png)"
-            base64 -i /tmp/snap.jpg | tr -d '\n'
-            echo
-            echo "END-SNAPSHOT"
-          done
-
       # Logs, status files and pictures of the app's window.
       - uses: actions/upload-artifact@v4
         if: always()
