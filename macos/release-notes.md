@@ -14,7 +14,7 @@ Potion Zeitgeist als eigenständige Mac-App: Doppelklick, und die Zeiterfassung 
 
 1. Oben **Potion-Zeitgeist-Mac.zip** laden. Safari entpackt die Datei von selbst, sonst die Zip-Datei doppelt anklicken.
 2. **Potion Zeitgeist** in den Ordner **Programme** ziehen.
-3. Die App öffnen. Beim ersten Mal meldet macOS, dass es die App nicht überprüfen kann, weil sie nicht bei Apple notarisiert ist. Dann **Fertig** klicken, **Systemeinstellungen › Datenschutz & Sicherheit** öffnen, ganz unten bei „Potion Zeitgeist“ **Trotzdem öffnen** klicken und mit dem Passwort bestätigen. Das ist nur einmal nötig.
+3. Die App öffnen. Beim ersten Mal meldet macOS, dass es die App nicht überprüfen kann, weil sie nicht bei Apple notarisiert ist. Dann **Fertig** klicken, **Systemeinstellungen › Datenschutz & Sicherheit** öffnen, ganz unten bei „Potion Zeitgeist“ **Dennoch öffnen** klicken und die folgenden Rückfragen bestätigen (**Öffnen**, Passwort). Das ist nur einmal nötig.
 4. Die App richtet sich ein (beim ersten Start dauert das etwa eine Minute) und öffnet Potion Zeitgeist im Browser. Dort beim ersten Besuch das Administrator-Konto anlegen.
 
 ### Benutzung
@@ -33,7 +33,7 @@ Potion Zeitgeist als eigenständige Mac-App: Doppelklick, und die Zeiterfassung 
 
 ### Neue Version
 
-Die neue **Potion-Zeitgeist-Mac.zip** laden und die App im Ordner Programme ersetzen. Die Daten bleiben erhalten; beim ersten Start sichert die App sie vorher. Eventuell ist **Trotzdem öffnen** noch einmal nötig.
+Die neue **Potion-Zeitgeist-Mac.zip** laden und die App im Ordner Programme ersetzen. Die Daten bleiben erhalten; beim ersten Start sichert die App sie vorher. Eventuell ist **Dennoch öffnen** noch einmal nötig.
 
 ### Wo liegen die Daten?
 
@@ -49,7 +49,7 @@ Potion Zeitgeist as a standalone Mac app: double-click it and the time tracking 
 
 **Needs:** a Mac with Apple silicon or Intel, macOS 15 (Sequoia) or newer, about 300 MB of free disk space.
 
-**Set up:** download **Potion-Zeitgeist-Mac.zip** above and drag **Potion Zeitgeist** into **Applications**. Open it. The first time, macOS says it cannot check the app because it is not notarized by Apple: click **Done**, open **System Settings › Privacy & Security**, click **Open Anyway** next to "Potion Zeitgeist" and confirm. This is needed once. The first start takes about a minute; then the app opens Potion Zeitgeist in the browser, where you create the administrator account.
+**Set up:** download **Potion-Zeitgeist-Mac.zip** above and drag **Potion Zeitgeist** into **Applications**. Open it. The first time, macOS says it cannot check the app because it is not notarized by Apple: click **Done**, open **System Settings › Privacy & Security**, click **Open Anyway** next to "Potion Zeitgeist" and confirm the questions that follow (**Open**, your password). This is needed once. The first start takes about a minute; then the app opens Potion Zeitgeist in the browser, where you create the administrator account.
 
 **Use:** open the app; it shows a small window while it starts and then opens the browser (http://localhost:4747). Clicking the Dock icon opens the browser again. Quit the app like any other (Dock › Quit, or ⌘Q). Potion Zeitgeist is available while the app runs, and only on this Mac. To start it when you log in: System Settings › General › Login Items › "+".
 
@@ -57,4 +57,4 @@ Potion Zeitgeist as a standalone Mac app: double-click it and the time tracking 
 
 **New version:** download the new zip and replace the app in Applications; the data stays and is backed up on the first start.
 
-**Data:** `~/Library/Application Support/Potion Zeitgeist` (data and backups); logs via **Show Logs** in the menu. To uninstall, quit the app and move it to the Bin; to delete the data too, delete `~/Library/Application Support/Potion Zeitgeist` (it holds the backups as well) and `~/Library/Logs/Potion Zeitgeist`.
+**Data:** `~/Library/Application Support/Potion Zeitgeist` (data and backups); logs via **Show Logs** in the menu. To uninstall, quit the app and move it to the Trash; to delete the data too, delete `~/Library/Application Support/Potion Zeitgeist` (it holds the backups as well) and `~/Library/Logs/Potion Zeitgeist`.
