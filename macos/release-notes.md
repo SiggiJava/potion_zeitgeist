@@ -8,7 +8,7 @@ Potion Zeitgeist als eigenständige Mac-App: Doppelklick, und die Zeiterfassung 
 
 - Ein Mac mit Apple-Chip oder Intel-Prozessor
 - macOS 15 (Sequoia) oder neuer
-- Etwa 1 GB freier Speicherplatz
+- Etwa 300 MB freier Speicherplatz
 
 ### Einrichten
 
@@ -47,7 +47,7 @@ Die neue **Potion-Zeitgeist-Mac.zip** laden und die App im Ordner Programme erse
 
 Potion Zeitgeist as a standalone Mac app: double-click it and the time tracking opens in your browser. It brings everything along, including its own database; there is nothing else to install and it needs no internet connection.
 
-**Needs:** a Mac with Apple silicon or Intel, macOS 15 (Sequoia) or newer, about 1 GB of free disk space.
+**Needs:** a Mac with Apple silicon or Intel, macOS 15 (Sequoia) or newer, about 300 MB of free disk space.
 
 **Set up:** download **Potion-Zeitgeist-Mac.zip** above and drag **Potion Zeitgeist** into **Applications**. Open it. The first time, macOS says it cannot check the app because it is not notarized by Apple: click **Done**, open **System Settings › Privacy & Security**, click **Open Anyway** next to "Potion Zeitgeist" and confirm. This is needed once. The first start takes about a minute; then the app opens Potion Zeitgeist in the browser, where you create the administrator account.
 

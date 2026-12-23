@@ -95,6 +95,8 @@ RUNTIME="$BUILD/runtime"
 rm -rf "$RUNTIME"
 mkdir -p "$RUNTIME/pgsql/bin" "$RUNTIME/pgsql/lib" "$RUNTIME/pgsql/share"
 ditto "$BUILD/release" "$RUNTIME/release"
+# Debug symbols of the bcrypt NIF (cc -g), not needed to run it.
+find "$RUNTIME/release" -name '*.dSYM' -type d -prune -exec rm -rf {} +
 # The server, the tools to create, back up and restore a database, and psql.
 for tool in postgres initdb pg_dump pg_restore psql pg_controldata; do
   cp "$PG_PREFIX/bin/$tool" "$RUNTIME/pgsql/bin/"
