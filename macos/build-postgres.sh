@@ -54,6 +54,18 @@ cd "postgresql-$PG_VERSION"
 make -s -j"$(sysctl -n hw.ncpu)"
 make -s install
 
-test -f "$PREFIX/share/postgresql/postgres.bki"
-test -f "$PREFIX/lib/postgresql/plpgsql.so"
+# The layout the app expects (loadable modules end in .dylib on macOS since
+# PostgreSQL 16, in .so before).
+for file in share/postgresql/postgres.bki share/postgresql/timezone/Europe/Berlin; do
+  if [ ! -f "$PREFIX/$file" ]; then
+    echo "missing after the installation: $PREFIX/$file" >&2
+    ls -R "$PREFIX" | head -n 50 >&2
+    exit 1
+  fi
+done
+if ! ls "$PREFIX"/lib/postgresql/plpgsql.* >/dev/null 2>&1; then
+  echo "PL/pgSQL is missing in $PREFIX/lib/postgresql" >&2
+  ls "$PREFIX/lib" "$PREFIX/lib/postgresql" >&2 || true
+  exit 1
+fi
 "$PREFIX/bin/postgres" --version
