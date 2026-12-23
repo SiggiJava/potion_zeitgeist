@@ -307,6 +307,17 @@ kill -0 "$APP_PID" 2>/dev/null || fail "the app ended after the refused restore"
 login_and_check
 stop_app wrongkey
 
+step "A folder without a backup is refused, the app keeps running"
+mkdir -p "$WORK/no-backup"
+start_app nodump "PZ_SELFTEST_ACTION=restore:$WORK/no-backup"
+wait_for nodump ready
+wait_for nodump error 60
+grep -q "^error In diesem Ordner ist keine Datensicherung" "$STATUS_DIR/nodump" ||
+  fail "unexpected error: $(grep '^error' "$STATUS_DIR/nodump")"
+[ "$(curl -fsS "$BASE/health")" = "ok" ] || fail "the server does not run after the refused restore"
+[ "$(marker)" = "three" ] || fail "the data changed: $(marker)"
+stop_app nodump
+
 step "The same backup with the right keys (Docker file names)"
 cp "$menu_backup/secrets.env" "$docker_like/secrets.env.backup"
 start_app docker "PZ_SELFTEST_ACTION=restore:$docker_like"

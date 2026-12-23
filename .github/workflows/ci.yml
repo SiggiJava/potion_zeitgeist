@@ -345,7 +345,7 @@ jobs:
             run="$(basename "$(dirname "$png")")"
             echo "$run/$(basename "$png") $(sips -g pixelWidth -g pixelHeight "$png" | awk '/pixel/ {printf "%s ", $2}')"
           done
-          for png in "$base"/windows/first/window-01.png "$base"/windows/again/window-*.png "$base"/windows/wrongkey/window-*.png "$base"/windows/restore/window-*.png; do
+          for png in "$base"/windows/first/window-01.png "$base"/windows/again/window-*.png "$base"/windows/wrongkey/window-*.png "$base"/windows/nodump/window-*.png "$base"/windows/restore/window-*.png; do
             [ -f "$png" ] || continue
             sips -s format jpeg -s formatOptions 70 -Z 700 "$png" --out /tmp/snap.jpg >/dev/null
             echo "BEGIN-SNAPSHOT $(basename "$(dirname "$png")")-$(basename "$png" .png)"

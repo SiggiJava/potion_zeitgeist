@@ -730,12 +730,16 @@ final class Engine: @unchecked Sendable {
             environment: appEnvironment(database: incoming, keys: parseKeys(secrets)))
         guard check.succeeded else {
             _ = try? psql(["--dbname=postgres", "--command=DROP DATABASE IF EXISTS \(incoming) WITH (FORCE)"])
+            if check.output.contains("VAULT_KEY does not match") {
+                // The app's own explanation (in server.log) is written for
+                // Docker installs, so the window does not show it.
+                throw LauncherError(
+                    message: t("Die Schlüssel (secrets.env) passen nicht zu dieser Datensicherung. Die bisherigen Daten sind unverändert.",
+                               "The keys (secrets.env) do not match this backup. The data is unchanged."))
+            }
             throw LauncherError(
-                message: check.output.contains("VAULT_KEY does not match")
-                    ? t("Die Schlüssel (secrets.env) passen nicht zu dieser Datensicherung. Die bisherigen Daten sind unverändert.",
-                        "The keys (secrets.env) do not match this backup. The data is unchanged.")
-                    : t("Die Datensicherung konnte nicht eingespielt werden. Die bisherigen Daten sind unverändert.",
-                        "The backup could not be restored. The data is unchanged."),
+                message: t("Die Datensicherung konnte nicht eingespielt werden. Die bisherigen Daten sind unverändert.",
+                           "The backup could not be restored. The data is unchanged."),
                 details: lastLines(check.output, 30))
         }
 

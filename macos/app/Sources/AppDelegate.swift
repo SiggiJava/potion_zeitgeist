@@ -323,7 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             SelfTest.report("backup \(folder.path)")
             status.showMessage(
                 t("Datensicherung erstellt", "Backup created"),
-                folder.path,
+                shownPath(folder),
                 buttons: [
                     StatusWindow.Button(title: "OK") { self.status.close() },
                     StatusWindow.Button(title: t("Im Finder zeigen", "Show in Finder")) {
@@ -341,6 +341,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 StatusWindow.Button(title: t("Protokolle anzeigen", "Show Logs")) { self.showLogs(nil) },
             ])
         }
+    }
+
+    /// A folder as the window shows it, with the home folder as ~.
+    private func shownPath(_ folder: URL) -> String {
+        (folder.path as NSString).abbreviatingWithTildeInPath
     }
 
     @objc func showBackups(_ sender: Any?) {
@@ -401,7 +406,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             SelfTest.report("restored")
             status.showMessage(
                 t("Datensicherung wiederhergestellt", "Backup restored"),
-                t("Die Daten von vorher sind gesichert in:\n\(safety.path)", "The previous data is saved in:\n\(safety.path)"),
+                t("Die Daten von vorher sind gesichert in:\n\(shownPath(safety))",
+                  "The previous data is saved in:\n\(shownPath(safety))"),
                 buttons: [
                     StatusWindow.Button(title: t("Im Browser öffnen", "Open in Browser")) {
                         self.status.close()

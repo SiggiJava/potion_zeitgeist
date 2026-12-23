@@ -44,7 +44,7 @@ final class StatusWindow: NSObject {
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 10
-        present([row], buttons: [])
+        present([row], buttons: [], beside: .centerY)
     }
 
     /// A title, a text, details (log lines, selectable) and buttons; the
@@ -79,7 +79,9 @@ final class StatusWindow: NSObject {
         actions[sender.tag]()
     }
 
-    private func present(_ body: [NSView], buttons: [Button]) {
+    /// `beside` places the text next to the icon: at its top (messages) or
+    /// at its middle (one line of progress).
+    private func present(_ body: [NSView], buttons: [Button], beside: NSLayoutConstraint.Attribute = .top) {
         actions = buttons.map { $0.action }
 
         let text = NSStackView(views: body)
@@ -97,7 +99,7 @@ final class StatusWindow: NSObject {
 
         let top = NSStackView(views: [icon, text])
         top.orientation = .horizontal
-        top.alignment = .top
+        top.alignment = beside
         top.spacing = 16
 
         var rows: [NSView] = [top]
@@ -156,22 +158,32 @@ final class StatusWindow: NSObject {
         return field
     }
 
-    /// Log lines in a small scrolling box, selectable for copying.
+    /// Log lines in a small scrolling box, selectable for copying. The box
+    /// is as high as its text (a path, for example), at most 130 points.
     private func detailsView(_ details: String) -> NSView {
+        let font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+        // The text's height at the box's width, less its border and the
+        // text view's padding.
+        let needed = (details as NSString).boundingRect(
+            with: NSSize(width: StatusWindow.textWidth - 16, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]).height
+        let height = min(130, max(24, ceil(needed) + 10))
+
         let scroll = NSTextView.scrollableTextView()
         scroll.borderType = .bezelBorder
         scroll.hasHorizontalScroller = false
         if let textView = scroll.documentView as? NSTextView {
             textView.isEditable = false
             textView.isSelectable = true
-            textView.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
+            textView.font = font
             textView.string = details
             textView.scrollToEndOfDocument(nil)
         }
         scroll.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             scroll.widthAnchor.constraint(equalToConstant: StatusWindow.textWidth),
-            scroll.heightAnchor.constraint(equalToConstant: 130),
+            scroll.heightAnchor.constraint(equalToConstant: height),
         ])
         return scroll
     }
