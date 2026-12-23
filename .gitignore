@@ -42,3 +42,6 @@ npm-debug.log
 secrets.env
 secrets.env.*
 *.dump
+
+# The Mac app and its runtimes, built by the scripts in macos/.
+/dist/

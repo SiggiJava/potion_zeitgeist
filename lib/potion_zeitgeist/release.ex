@@ -2,7 +2,8 @@ defmodule PotionZeitgeist.Release do
   @moduledoc """
   Tasks for a compiled release, where Mix is not available.
 
-  The Docker image runs `setup/0` on every start (see `docker-entrypoint.sh`).
+  The Docker image runs `setup/0` on every start (see `docker-entrypoint.sh`),
+  the Mac app (`macos/`) runs `create_database/0` and then `setup/0`.
   `migrate/0` and `rollback/2` can be run by hand:
 
       bin/potion_zeitgeist eval "PotionZeitgeist.Release.migrate()"
@@ -38,6 +39,47 @@ defmodule PotionZeitgeist.Release do
 
     :ok
   end
+
+  @doc """
+  Creates the database named in `DATABASE_URL` when it does not exist yet.
+
+  Only for installations that run their own database server, like the Mac
+  app: elsewhere a mistyped database name would quietly start a new, empty
+  database instead of failing. (The Docker package's database container
+  creates its database itself.) Waits a while for the database server to
+  accept connections.
+  """
+  def create_database do
+    load_app()
+
+    for repo <- repos() do
+      create_storage!(repo)
+    end
+
+    :ok
+  end
+
+  defp create_storage!(repo, attempts_left \\ 30) do
+    case repo.__adapter__().storage_up(repo.config()) do
+      :ok ->
+        IO.puts("Created the database #{inspect(repo.config()[:database])}.")
+
+      {:error, :already_up} ->
+        :ok
+
+      {:error, reason} when attempts_left > 1 ->
+        IO.puts("Waiting for the database server: #{error_message(reason)}")
+        Process.sleep(1_000)
+        create_storage!(repo, attempts_left - 1)
+
+      {:error, reason} ->
+        raise "could not create the database: #{error_message(reason)}"
+    end
+  end
+
+  defp error_message(reason) when is_exception(reason), do: Exception.message(reason)
+  defp error_message(reason) when is_binary(reason), do: reason
+  defp error_message(reason), do: inspect(reason)
 
   def migrate do
     load_app()
