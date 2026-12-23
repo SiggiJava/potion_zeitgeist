@@ -18,6 +18,8 @@ A time clocking application for small and medium-sized businesses. Built with El
 
 ## Requirements
 
+To use Potion Zeitgeist on one Mac without installing anything else, take the [Mac app](#mac-app). For a server or a whole network, the [Docker](#docker) package is the easiest way. Running it from the source code needs:
+
 - Elixir 1.15+
 - Erlang/OTP 25+
 - PostgreSQL 14+
@@ -130,6 +132,8 @@ mix ecto.reset
 | `PHX_HOST` | Host names people use to open the app, comma-separated, e.g. `example.com` (default `localhost`) |
 | `FORCE_SSL` | Redirects HTTP to HTTPS and sends HSTS (default `true`; the reverse proxy must set `X-Forwarded-Proto`). `false` serves plain HTTP. The Docker image defaults to `false`. |
 | `TIME_ZONE` | Optional. Time zone of the times shown and typed in the app, see [Time zone](#time-zone) (default `Europe/Berlin`) |
+| `BIND_IP` | Optional. IP address the server listens on (default: all addresses). `127.0.0.1` makes the app reachable only from the same computer. |
+| `DATABASE_SOCKET_DIR` | Optional. Folder of PostgreSQL's Unix socket; the app then connects through the socket instead of TCP. |
 
 ### Generate a vault key
 
@@ -301,26 +305,34 @@ GitHub creates the package as private on the first publish. Make it public once 
 
 ---
 
-## Mac starter app
+## Mac app
 
-For people who don't want to use a terminal: **Potion Zeitgeist.app** starts the Docker package above with a double click and opens it in the browser. It needs macOS 15 or newer and [Docker Desktop](https://www.docker.com/products/docker-desktop/), nothing else. Download: [Potion-Zeitgeist-Mac.zip](https://github.com/SiggiJava/potion_zeitgeist/releases/download/mac-starter/Potion-Zeitgeist-Mac.zip); step-by-step instructions in German and English are on the [release page](https://github.com/SiggiJava/potion_zeitgeist/releases/tag/mac-starter).
+For one Mac, without a terminal and without Docker: **Potion Zeitgeist.app** brings the app and its own PostgreSQL 16 database. Double-click it and the app opens in the browser. It needs macOS 15 (Sequoia) or newer, on Apple silicon or Intel. Download: [Potion-Zeitgeist-Mac.zip](https://github.com/SiggiJava/potion_zeitgeist/releases/download/mac-app/Potion-Zeitgeist-Mac.zip); step-by-step instructions in German and English are on the [release page](https://github.com/SiggiJava/potion_zeitgeist/releases/tag/mac-app).
 
 What it does:
 
-- **First start:** checks Docker (offers the download when it is missing, opens Docker Desktop when it is not running), copies its `docker-compose.yml` to `~/Library/Application Support/Potion Zeitgeist/`, downloads the image, starts it, backs up the generated keys right away and opens http://localhost:4000.
-- **When the app already runs:** offers *Open in browser*, *Back up data*, *Update to the newest version* (backup, `docker compose pull`, restart) and *Stop* (`docker compose stop`, the data is kept).
-- **Backups** (`backup.dump` and `secrets.env.backup`, as in [Backup and restore](#backup-and-restore)) go to `~/Documents/Potion Zeitgeist/Backups/<date>/`: weekly when the app is opened through the starter, before every update, and from the menu.
-- Texts in German on a Mac set to German, otherwise in English. Log: `~/Library/Logs/Potion Zeitgeist.log`.
+- **Start:** a small window shows progress while the app starts the database and the server, then http://localhost:4747 opens in the browser (the next free port if another program uses 4747). On the first visit you create the administrator account. A click on the Dock icon opens the browser again.
+- **Only this Mac:** the server listens on 127.0.0.1 only, and the database has no network port at all (a Unix socket in a private folder).
+- **Quitting** the app (Dock, menu, logging out) stops the server and the database properly. Leftovers of a crashed app are stopped on the next start.
+- **Data:** `~/Library/Application Support/Potion Zeitgeist/` holds the database (`postgres/`) and the generated keys (`secrets.env`, as in the Docker package). Logs are in `~/Library/Logs/Potion Zeitgeist/`.
+- **Backups** (`potion_zeitgeist.dump` and `secrets.env`) go to `~/Library/Application Support/Potion Zeitgeist/Backups/<date>/`: weekly, before every new version and from the menu (*Create Backup*, *Show Backups*). *Restore Backup …* takes such a folder or a backup of the Docker package (`backup.dump` and `secrets.env.backup` in one folder). It saves the current data first, restores into a new database, checks the backup's keys against it and only then replaces the data.
+- **Updates:** replace the app with the new download; the data stays, and the first start of a new version backs it up first.
+- Texts in German on a Mac set to German, otherwise in English.
 
-It is an ordinary Docker installation: the compose project is `potion_zeitgeist` with the same volumes, so everything in the [Docker](#docker) section applies. Settings go into `~/Library/Application Support/Potion Zeitgeist/.env`; run the README's `docker compose` commands (e.g. a restore) in that folder. If this Mac already runs Potion Zeitgeist with Docker from another folder, the starter takes over the same installation and data; copy that folder's `.env` over first if it changes settings such as `APP_PORT`.
+**Unsigned app:** the app is only signed ad hoc, not with an Apple Developer ID, and not notarized. macOS therefore blocks the first start; allow it once under System Settings › Privacy & Security › Open Anyway. Signing and notarizing would need an Apple Developer Program membership.
 
-**Unsigned app:** the app is only signed ad hoc, not with an Apple Developer ID, and not notarized. macOS therefore blocks the first start; it is allowed once under System Settings › Privacy & Security › Open Anyway. Signing and notarizing would need an Apple Developer Program membership.
+**Uninstall:** quit the app and move it to the Bin. To delete the data too, delete `~/Library/Application Support/Potion Zeitgeist` (it holds the backups as well) and `~/Library/Logs/Potion Zeitgeist`.
 
-### Building the starter app (maintainers)
+### Building the Mac app (maintainers)
 
-The sources are in `macos/`: `starter/Potion Zeitgeist.applescript` (dialogs and progress), `starter/potion-zeitgeist.sh` (the work, called by the AppleScript; written for the bash 3.2 of macOS) and `starter/AppIcon.png`. `macos/build-starter.sh` compiles them on a Mac into `dist/Potion Zeitgeist.app` and `dist/Potion-Zeitgeist-Mac.zip`; it copies the repository's `docker-compose.yml` into the app. The applet program that `osacompile` copies from the build Mac would ask for that Mac's exact macOS version on Apple silicon; the script lowers it to macOS 15.0. With `PZ_SELFTEST=<file>` the app's program only runs its helper once, writes the result into that file and quits (used by CI).
+The sources are in `macos/`:
 
-CI (`.github/workflows/ci.yml`) tests the helper script with the built image on Linux (macOS runners cannot run Docker, see `.github/scripts/mac-starter-test.sh`), builds and checks the app on a macOS runner (the zip is attached to every run as an artifact), and after a push to `main` replaces the download in the release `mac-starter`.
+- `build-runtime.sh` builds the runtime for the architecture of the Mac it runs on: the release of the app with Erlang/OTP (prebuilt by [erlef/otp_builds](https://github.com/erlef/otp_builds)) and Elixir in the versions of the `Dockerfile`, and PostgreSQL 16 built from source by `build-postgres.sh`. `runtime_tool.py` makes PostgreSQL relocatable and signs and checks the programs (architectures, macOS 15.0 as the minimum, no libraries from outside).
+- `build-app.sh` joins the runtimes of Apple silicon and Intel into one universal runtime, compiles the launcher (`build-launcher.sh`; Swift and AppKit, sources in `app/Sources/`), signs everything ad hoc and builds `dist/Potion Zeitgeist.app` and `dist/Potion-Zeitgeist-Mac.zip`.
+- The launcher copies the runtime out of the app into the data folder once per build (so the quarantine flag of a download and App Translocation don't matter), starts PostgreSQL on a Unix socket, runs `PotionZeitgeist.Release.create_database/0` and `setup/0`, then starts the release with `BIND_IP=127.0.0.1`, `FORCE_SSL=false`, `DATABASE_SOCKET_DIR` and `RELEASE_DISTRIBUTION=none`.
+- With `PZ_SELFTEST=<file>` the app opens no browser and writes what it does into that file. `PZ_HOME`, `PZ_LOG_DIR`, `PZ_BACKUP_DIR`, `PZ_SOCKET_DIR` and `PZ_LANG` (`de` or `en`) change its folders and language.
+
+CI (`.github/workflows/ci.yml`) builds the runtime on an Apple silicon and an Intel runner, builds the app and runs `.github/scripts/mac-app-test.sh` with it on both (setup, login, quitting, backups, restores, a crashed app, a busy port, an update). The zip is attached to every run as an artifact. After a push to `main` the tested app replaces the download in the release `mac-app`.
 
 ---
 

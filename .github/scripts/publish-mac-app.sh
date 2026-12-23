@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Publishes the Mac starter app as the GitHub release "mac-starter", run by CI
-# after a push to main (.github/workflows/ci.yml, job mac-starter-publish).
+# Publishes the Mac app as the GitHub release "mac-app", run by CI after a
+# push to main once the app passed its tests (.github/workflows/ci.yml, job
+# mac-app-publish).
 #
-# The release always holds the newest build under the same name, so this
+# The release always holds the newest build under the same name, so the
 # download link stays the same:
-#   https://github.com/SiggiJava/potion_zeitgeist/releases/download/mac-starter/Potion-Zeitgeist-Mac.zip
+#   https://github.com/SiggiJava/potion_zeitgeist/releases/download/mac-app/Potion-Zeitgeist-Mac.zip
 #
-# Usage: .github/scripts/publish-mac-starter.sh ZIP   (needs GH_TOKEN)
+# Usage: .github/scripts/publish-mac-app.sh ZIP   (needs GH_TOKEN)
 set -euo pipefail
 
 ZIP="${1:?usage: $0 ZIP}"
-TAG=mac-starter
-TITLE="Potion Zeitgeist für Mac (Starter-App)"
-NOTES=macos/starter/release-notes.md
+TAG=mac-app
+TITLE="Potion Zeitgeist für Mac"
+NOTES=macos/release-notes.md
 SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
 
 # The tag follows main, so the release shows the commit the app was built from.

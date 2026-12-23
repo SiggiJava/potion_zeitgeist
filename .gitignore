@@ -43,5 +43,5 @@ secrets.env
 secrets.env.*
 *.dump
 
-# The Mac starter app built by macos/build-starter.sh.
+# The Mac app and its runtimes, built by the scripts in macos/.
 /dist/

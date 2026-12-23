@@ -19,7 +19,7 @@ docker-compose*.yml
 *.ez
 erl_crash.dump
 
-# Development and test files, the Mac starter app
+# Development and test files, the Mac app
 /cover/
 /doc/
 /test/

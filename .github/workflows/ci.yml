@@ -114,11 +114,6 @@ jobs:
       - name: Test the Docker package (start, update, keep data)
         run: .github/scripts/docker-smoke-test.sh potion_zeitgeist:ci
 
-      # The Mac starter app drives the same docker-compose.yml. macOS runners
-      # cannot run Docker, so its helper script is tested with Docker here.
-      - name: Test the Mac starter app's helper with Docker
-        run: .github/scripts/mac-starter-test.sh potion_zeitgeist:ci
-
       - name: Log in to the GitHub container registry
         if: env.PUBLISH == 'true'
         uses: docker/login-action@v3
@@ -237,49 +232,73 @@ jobs:
             echo "::warning::$IMAGE cannot be downloaded without login. Make the package public once: GitHub profile > Packages > potion_zeitgeist > Package settings > Change visibility > Public."
           fi
 
-  # The starter app for macOS (macos/): its helper script is checked with the
-  # bash 3.2 of macOS, then the app is built and checked on a Mac. The zip is
-  # kept as an artifact of the run (for trying out a pull request).
-  mac-starter:
+  # The Mac app (macos/): a launcher written in Swift that runs the Elixir
+  # release with its own PostgreSQL. The launcher compiles in a minute, so
+  # errors in it show before the long runtime builds are done.
+  mac-launcher:
     runs-on: macos-15
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v4
 
-      - name: Test the helper script (without Docker)
-        run: .github/scripts/mac-starter-test.sh
+      - name: Compile the launcher (Apple silicon and Intel)
+        run: macos/build-launcher.sh dist/launcher
+
+  # The runtime of the Mac app (the release with Erlang, and PostgreSQL),
+  # built natively on an Apple silicon and on an Intel Mac.
+  mac-runtime:
+    name: mac-runtime (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # PostgreSQL, Erlang and Elixir are rebuilt or downloaded only when
+      # their versions change.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            _build/macos-${{ matrix.arch }}/pg
+            _build/macos-${{ matrix.arch }}/otp-*
+            _build/macos-${{ matrix.arch }}/elixir-*
+            deps
+            _build/prod
+          key: mac-runtime-${{ matrix.arch }}-${{ hashFiles('Dockerfile', 'macos/build-postgres.sh', 'mix.lock') }}
+          restore-keys: |
+            mac-runtime-${{ matrix.arch }}-
+
+      - name: Build the runtime
+        run: macos/build-runtime.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-runtime-${{ matrix.arch }}
+          path: dist/runtime-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  # Joins both runtimes into one app for Apple silicon and Intel. The zip is
+  # kept as an artifact of the run (for trying out a pull request).
+  mac-app:
+    needs: [mac-launcher, mac-runtime]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mac-runtime-*
+          path: dist
+          merge-multiple: true
 
       - name: Build the app
-        run: macos/build-starter.sh "1.0.${{ github.run_number }}"
-
-      - name: Check the app
-        run: |
-          app="dist/Potion Zeitgeist.app"
-          plutil -p "$app/Contents/Info.plist"
-          lipo -archs "$app/Contents/MacOS/applet"
-          vtool -show-build "$app/Contents/MacOS/applet"
-          # Opens on every macOS 15 update, on Apple silicon too.
-          vtool -arch arm64 -show-build "$app/Contents/MacOS/applet" | grep -Eq '^ *minos 15\.0$'
-          codesign --verify --deep --strict --verbose=2 "$app"
-          test -x "$app/Contents/Resources/potion-zeitgeist.sh"
-          test -f "$app/Contents/Resources/Scripts/main.scpt"
-          test -f "$app/Contents/Resources/applet.icns"
-          cmp docker-compose.yml "$app/Contents/Resources/docker-compose.yml"
-          # The zip unpacks to a working app with its program still executable.
-          mkdir -p /tmp/unzipped
-          ditto -x -k dist/Potion-Zeitgeist-Mac.zip /tmp/unzipped
-          test -x "/tmp/unzipped/Potion Zeitgeist.app/Contents/MacOS/applet"
-          codesign --verify --deep --strict "/tmp/unzipped/Potion Zeitgeist.app"
-
-      # Starts the unzipped app's program in its self-test mode: the compiled
-      # script runs, finds its helper and the helper answers.
-      - name: Run the built app (self-test)
-        timeout-minutes: 3
-        run: |
-          PZ_SELFTEST=/tmp/selftest.txt "/tmp/unzipped/Potion Zeitgeist.app/Contents/MacOS/applet"
-          cat /tmp/selftest.txt; echo
-          grep -Eq '^Potion Zeitgeist (en|de)$' /tmp/selftest.txt
+        run: macos/build-app.sh dist/runtime-arm64.tar.gz dist/runtime-x86_64.tar.gz "${{ github.run_number }}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -288,11 +307,47 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Publishes the starter app as the release "mac-starter" (download link in
-  # the README), after the Docker image it starts has been published.
-  mac-starter-publish:
+  # Runs the app from the zip on both kinds of Mac: setup, login, quitting,
+  # backups, restoring, a crashed app, a busy port and an update.
+  mac-app-test:
+    name: mac-app-test (${{ matrix.arch }})
+    needs: mac-app
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Potion-Zeitgeist-Mac
+          path: dist
+
+      - name: Test the app
+        timeout-minutes: 30
+        env:
+          MAC_TEST_ARTIFACTS: ${{ runner.temp }}/mac-app-test
+        run: .github/scripts/mac-app-test.sh dist/Potion-Zeitgeist-Mac.zip
+
+      # Logs, status files and pictures of the app's window.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-app-test-${{ matrix.arch }}
+          path: ${{ runner.temp }}/mac-app-test
+          retention-days: 7
+
+  # Publishes the app as the release "mac-app" (download link in the README)
+  # once it passed its tests and the app's own tests passed.
+  mac-app-publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [mac-starter, docker-publish]
+    needs: [test, mac-app-test]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -304,8 +359,8 @@ jobs:
           name: Potion-Zeitgeist-Mac
           path: dist
 
-      - name: Publish the release "mac-starter"
+      - name: Publish the release "mac-app"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: .github/scripts/publish-mac-starter.sh dist/Potion-Zeitgeist-Mac.zip
+        run: .github/scripts/publish-mac-app.sh dist/Potion-Zeitgeist-Mac.zip

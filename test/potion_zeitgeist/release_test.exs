@@ -5,6 +5,17 @@ defmodule PotionZeitgeist.ReleaseTest do
 
   alias PotionZeitgeist.Release
 
+  describe "create_database/0" do
+    # Runs on every start of the Mac app, so an existing database must be
+    # left as it is.
+    test "keeps an existing database" do
+      user_fixture()
+
+      assert Release.create_database() == :ok
+      assert Repo.aggregate(PotionZeitgeist.Accounts.User, :count) == 1
+    end
+  end
+
   describe "vault_key_status/1" do
     test "is ok for a new installation without users" do
       assert Release.vault_key_status(Repo) == :ok
